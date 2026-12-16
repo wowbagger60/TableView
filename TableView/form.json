@@ -8,22 +8,13 @@
             "add": true,
             "delete": true,
             "changeOrder": true,
-            "onAdd": "$c = []; foreach ($Columns as $row) { $c[] = ['ID' => (string) $row['ID'], 'Field' => (string) $row['Field']]; } IPS_RequestAction($id, 'UpdateColumnOptions', json_encode($c));",
-            "onEdit": "$c = []; foreach ($Columns as $row) { $c[] = ['ID' => (string) $row['ID'], 'Field' => (string) $row['Field']]; } IPS_RequestAction($id, 'UpdateColumnOptions', json_encode($c));",
-            "onDelete": "$c = []; foreach ($Columns as $row) { $c[] = ['ID' => (string) $row['ID'], 'Field' => (string) $row['Field']]; } IPS_RequestAction($id, 'UpdateColumnOptions', json_encode($c));",
+            "onAdd": "$c = []; foreach ($Columns as $row) { $c[] = ['ID' => (string) $row['ID']]; } IPS_RequestAction($id, 'UpdateColumnOptions', json_encode($c));",
+            "onEdit": "$c = []; foreach ($Columns as $row) { $c[] = ['ID' => (string) $row['ID']]; } IPS_RequestAction($id, 'UpdateColumnOptions', json_encode($c));",
+            "onDelete": "$c = []; foreach ($Columns as $row) { $c[] = ['ID' => (string) $row['ID']]; } IPS_RequestAction($id, 'UpdateColumnOptions', json_encode($c));",
             "columns": [
                 {
                     "caption": "ID",
                     "name": "ID",
-                    "width": "120px",
-                    "add": "",
-                    "edit": {
-                        "type": "ValidationTextBox"
-                    }
-                },
-                {
-                    "caption": "Field",
-                    "name": "Field",
                     "width": "120px",
                     "add": "",
                     "edit": {
@@ -172,7 +163,7 @@
         },
         {
             "type": "Label",
-            "caption": "ID: name of the column in substitutes and sorting (empty = field). Field: name of the value in the row data. Exactly one column is the key. Badge shows a coloured dot: the value or its substitute must be a colour code like #43A047. Group merges equal values in consecutive rows."
+            "caption": "ID: unique name of the column; the rows use it as the name of the value. Exactly one column is the key. Badge shows a coloured dot: the value or its substitute must be a colour code like #43A047. Group merges equal values in consecutive rows."
         },
         {
             "type": "ExpansionPanel",
@@ -313,7 +304,7 @@
     "actions": [
         {
             "type": "Label",
-            "caption": "Script functions: TABVI_SetRows, TABVI_UpdateRow, TABVI_DeleteRow, TABVI_Clear, TABVI_GetRows. See the documentation."
+            "caption": "Script functions: TABVI_SetRows, TABVI_SetRow, TABVI_DeleteRow, TABVI_Clear, TABVI_GetRows. See the documentation."
         }
     ],
     "status": [

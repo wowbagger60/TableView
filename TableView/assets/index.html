@@ -68,7 +68,7 @@
             display: flex; align-items: center; justify-content: center; height: 100%; padding: 8px; text-align: center;
             color: color-mix(in srgb, var(--content-color, #000) 60%, transparent);
         }
-        .tabvi-message.tabvi-err { color: #E53935; }
+        .tabvi-message.tabvi-err { color: #E53935; white-space: pre-line; }
 
         .tabvi button {
             font: inherit; font-size: 11px; font-weight: normal; height: 22px; padding: 0 10px;
@@ -122,6 +122,22 @@
         const params = new URLSearchParams(window.location.search);
         if (params.get('fontsize')) {
             document.body.style.fontSize = parseFloat(params.get('fontsize')) + 'px';
+        }
+
+        // Newer Symcon versions pad <html> and set theme variables themselves.
+        // Older ones pass margins and colours as URL parameters (as NoticeBoard reads them).
+        const htmlStyle = getComputedStyle(document.documentElement);
+        if (!parseFloat(htmlStyle.paddingTop)) {
+            const px = (name, fallback) => (parseFloat(params.get(name) || fallback)) + 'px';
+            const side = px('marginside', '20');
+            document.body.style.padding = px('margintop', '60') + ' ' + side + ' ' + px('marginbottom', '15') + ' ' + side;
+        }
+        const hex = name => /^[0-9a-f]{3}([0-9a-f]{3})?$/i.test(params.get(name) || '') ? '#' + params.get(name) : null;
+        if (!htmlStyle.getPropertyValue('--content-color').trim() && hex('textcolor')) {
+            document.documentElement.style.setProperty('--content-color', hex('textcolor'));
+        }
+        if (!htmlStyle.getPropertyValue('--card-color').trim() && hex('cardcolor')) {
+            document.documentElement.style.setProperty('--card-color', hex('cardcolor'));
         }
 
         // ------------------------------------------------------------- sorting state
@@ -237,7 +253,7 @@
             const key = keyColumn();
             const rows = (data.Rows || []).map(raw => {
                 const cells = {};
-                columns.forEach(c => cells[c.ID] = cell(c, raw[c.Field]));
+                columns.forEach(c => cells[c.ID] = cell(c, raw[c.ID]));
                 return { cells, key: key ? keyOf(cells[key.ID].value) : '' };
             });
             const order = currentSort();

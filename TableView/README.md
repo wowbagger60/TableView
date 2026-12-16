@@ -48,8 +48,8 @@ instance configuration, the rows are filled by scripts.
 ```php
 $TableID = 12345; // ID of the TableView instance
 
-TABVI_UpdateRow($TableID, json_encode(['id' => 'nas', 'name' => 'NAS']));
-TABVI_UpdateRow($TableID, json_encode(['id' => 'router', 'name' => 'Router']));
+TABVI_SetRow($TableID, ['id' => 'nas', 'name' => 'NAS']);
+TABVI_SetRow($TableID, ['id' => 'router', 'name' => 'Router']);
 ```
 
 4. Remove a row:
@@ -64,11 +64,10 @@ Each entry of the "Columns" list is a table column, in display order.
 
 | Setting | Meaning |
 |---|---|
-| ID | Name of the column in substitutes and sorting. Empty = field. Needed when two columns show the same field. |
-| Field | Name of the value in the row data |
+| ID | Unique name of the column. The rows use it as the name of the value; substitutes and sorting refer to it. Case matters. |
 | Caption | Text in the column header and the detail view |
 | Type | String, Integer, Float, Bool or Badge |
-| Key | Exactly one column is the key (type String or Integer). It decides which row `UpdateRow` changes. |
+| Key | Exactly one column is the key (type String or Integer). It decides which row `SetRow` changes. |
 | Display | Always, If space or Never. Columns with "Never" serve e.g. as sort column. |
 | Prefix, Postfix | Text before or after the value, e.g. `h` or `Mbit/s`. Not for Bool and not for substituted values. |
 | Decimals | Float only |
@@ -104,9 +103,13 @@ A **Badge** column shows only a coloured dot. Its value is a colour code
 Without substitutes the script must supply the colour code itself. Choose
 colours that are visible in both the light and the dark theme.
 
-To show the same field as a dot and as text, create two columns with the same
-field and different IDs, e.g. `dot` (Badge) and `state` (Integer with
-substitutes `0` → "Open").
+To show the same value as a dot and as text, create two columns, e.g. `dot`
+(Badge) and `state` (Integer with substitute `0` → "Open"), and send the value
+in both: `['dot' => 0, 'state' => 0]`.
+
+When the configuration is applied, the module checks the substitutes: in a
+Badge column the substitute must be a colour code, a Bool column only has
+`true` and `false`, and `true`/`false` only occur in Bool and Badge columns.
 
 ## 5. Sorting
 
@@ -149,24 +152,29 @@ A value that does not fit is marked in the table, similar to a spreadsheet:
 The detail view names the reason. Missing or empty values are not an error; the
 cell stays empty.
 
-An invalid configuration (no or several key columns, duplicate column IDs,
-unknown columns in substitutes or sorting) puts the instance into an error
-status. The reasons are in the message log, the tile shows a notice.
+An invalid configuration (no or several key columns, empty or duplicate column
+IDs, unknown columns in substitutes or sorting, unsuitable substitutes) puts the
+instance into an error status. The tile and the message log name every reason.
+
+If after `TABVI_SetRows` no row has a value for a column, the message log shows
+a warning; usually the ID is misspelled. The same warning appears only once
+until the finding changes.
 
 ## 8. PHP API
 
-All functions take or return rows as JSON objects. A value is a text, a number,
-a bool or an object with a font colour: `{"value": 100, "color": "#FB8C00"}`.
+A row is a PHP array with the column IDs as keys. A value is a text, a number,
+a bool or an array with a font colour: `['value' => 100, 'color' => '#FB8C00']`.
+`null` means "no value"; the cell stays empty.
 
 | Function | Effect |
 |---|---|
-| `TABVI_SetRows(int $InstanceID, string $Rows): bool` | Replaces all rows. `$Rows` is a JSON array of objects. |
-| `TABVI_UpdateRow(int $InstanceID, string $Row): bool` | Inserts a row or changes an existing one with the same key. Only the given fields change; a field with `null` is removed. |
+| `TABVI_SetRows(int $InstanceID, array $Rows): bool` | Replaces all rows. `$Rows` is a list of rows. |
+| `TABVI_SetRow(int $InstanceID, array $Row): bool` | Inserts a row or changes the existing one with the same key. Only the given values change; `null` clears a value. |
 | `TABVI_DeleteRow(int $InstanceID, string $Key): bool` | Removes the row with this key. `false` if there is none. |
 | `TABVI_Clear(int $InstanceID): void` | Removes all rows |
 | `TABVI_GetRows(int $InstanceID): array` | Returns all rows |
 
-Keys are compared as text: `5` and `"5"` are the same row. Fields without a
+Keys are compared as text: `5` and `"5"` are the same row. Values without a
 column are stored but not shown. The rows survive a restart.
 
 Example open windows:
@@ -175,16 +183,17 @@ Example open windows:
 $TableID = 12345;
 
 // Window opened
-TABVI_UpdateRow($TableID, json_encode([
+TABVI_SetRow($TableID, [
     'id'     => 'lr.east',
     'ord'    => 1,
     'room'   => 'Living room',
     'window' => 'Window east',
-    'state'  => 0
-]));
+    'state'  => 0,
+    'since'  => '08:12'
+]);
 
-// Window tilted: only the state changes
-TABVI_UpdateRow($TableID, json_encode(['id' => 'lr.east', 'state' => 1]));
+// Window tilted: only the state changes, the time is cleared
+TABVI_SetRow($TableID, ['id' => 'lr.east', 'state' => 1, 'since' => null]);
 
 // Window closed
 TABVI_DeleteRow($TableID, 'lr.east');
@@ -201,6 +210,17 @@ This module is free of charge. Donations to support the author are gratefully
 accepted: PayPal to ueli.schweizer@cassanis.fr
 
 ## 11. Changes
+
+### 1.0 Build 2
+
+- Columns no longer have a separate field: the ID is the name of the value in
+  the rows. Please check existing columns.
+- `TABVI_SetRows` and `TABVI_SetRow` take PHP arrays instead of JSON texts.
+- `TABVI_UpdateRow` is renamed to `TABVI_SetRow`.
+- `null` clears a value, also in `TABVI_SetRows`.
+- Substitutes are checked (colour code for Badge, `true`/`false` only for Bool).
+- The tile names every configuration problem; warning for columns without values.
+- The tile keeps the margins Symcon sets and no longer lies under the title.
 
 ### 1.0 Build 1
 

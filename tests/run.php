@@ -46,8 +46,8 @@ function check(bool $ok, string $message): void {
     if (!$ok) { throw new RuntimeException('FAIL: ' . $message); }
     $GLOBALS['checks']++;
 }
-function column(string $field, string $type = 'String', array $extra = []): array {
-    return array_merge(['ID' => '', 'Field' => $field, 'Caption' => ucfirst($field), 'Type' => $type, 'Key' => false,
+function column(string $id, string $type = 'String', array $extra = []): array {
+    return array_merge(['ID' => $id, 'Caption' => ucfirst($id), 'Type' => $type, 'Key' => false,
         'Display' => 0, 'Prefix' => '', 'Postfix' => '', 'Decimals' => 1, 'Sortable' => true, 'Group' => false, 'VAlign' => 0], $extra);
 }
 function instance(int $id, array $properties = []): TableView {
@@ -66,8 +66,8 @@ function expectWarning(callable $call, mixed $expected, string $message): void {
 $windows = [
     column('id', 'String', ['Key' => true, 'Display' => 2]),
     column('room', 'String', ['Group' => true, 'VAlign' => 1]),
-    column('state', 'Badge', ['ID' => 'dot', 'Caption' => '']),
-    column('state', 'Integer', ['ID' => 'stateText', 'Display' => 1]),
+    column('dot', 'Badge', ['Caption' => '']),
+    column('stateText', 'Integer', ['Display' => 1]),
     column('since', 'String', ['Display' => 1])
 ];
 $substitutes = [
@@ -80,21 +80,24 @@ $sorting = [['Column' => 'room', 'Direction' => 0], ['Column' => 'since', 'Direc
 $m = instance(10);
 check($m->status === 102 && $m->visualization === 1, 'default configuration is valid, legacy HTML fallback');
 check(render($m)['Rows'] === [] && render($m)['Error'] === '', 'empty table renders');
+check(array_column(render($m)['Columns'], 'ID') === ['id', 'name'], 'default columns');
 define('INSTANCE_VISUALIZATION_TYPE_HTML_FULLSCREEN', 2);
 
 $m = instance(11, ['Columns' => $windows, 'Substitutes' => $substitutes, 'Sorting' => $sorting]);
 check($m->status === 102 && $m->visualization === 2, 'window configuration is valid, fullscreen tile');
 $data = render($m);
-check(array_column($data['Columns'], 'ID') === ['id', 'room', 'dot', 'stateText', 'since'], 'empty ID falls back to the field');
+check(array_column($data['Columns'], 'ID') === ['id', 'room', 'dot', 'stateText', 'since'], 'columns in order');
+check(!array_key_exists('Field', $data['Columns'][0]), 'no separate field any more');
 check($data['Columns'][1]['Top'] === true && $data['Columns'][1]['Group'] === true, 'grouping and vertical alignment passed');
 check($data['Substitutes'] === ['dot' => ['0' => '#FB8C00'], 'stateText' => ['0' => 'Open']], 'substitutes per column ID');
 check($data['Sorting'] === [['Column' => 'room', 'Descending' => false], ['Column' => 'since', 'Descending' => true]], 'default sorting in order');
 
 $bad = instance(12, ['Columns' => [column('a'), column('a'), column(''), column('b', 'Date')]]);
 check($bad->status === 201, 'invalid configuration sets error status');
-check(count($bad->log) === 4, 'every problem logged: duplicate ID, empty field, invalid type, no key');
-check(render($bad)['Error'] !== '' && render($bad)['Rows'] === [], 'tile shows configuration error');
-expectWarning(fn() => $bad->UpdateRow('{"a":"x"}'), false, 'API rejected while the configuration is invalid');
+check(count($bad->log) === 4, 'every problem logged: duplicate ID, empty ID, invalid type, no key');
+$error = render($bad)['Error'];
+check(substr_count($error, "\n") === 4 && str_contains($error, 'Column 3: ID is empty') && render($bad)['Rows'] === [], 'tile lists every configuration problem');
+expectWarning(fn() => $bad->SetRow(['a' => 'x']), false, 'API rejected while the configuration is invalid');
 
 $bad = instance(13, ['Columns' => [column('a', 'Float', ['Key' => true])]]);
 check($bad->status === 201, 'key must be String or Integer');
@@ -105,61 +108,86 @@ $bad = instance(15, ['Columns' => $windows, 'Substitutes' => [['Column' => 'nope
     'Sorting' => [['Column' => 'room', 'Direction' => 0], ['Column' => 'room', 'Direction' => 1], ['Column' => 'x', 'Direction' => 0]]]);
 check($bad->status === 201 && count($bad->log) === 4, 'unknown and duplicate substitutes and sort columns reported');
 
+// Substitute checks.
+$typed = [column('id', 'String', ['Key' => true]), column('dot', 'Badge'), column('ok', 'Bool'), column('n', 'Integer')];
+$bad = instance(16, ['Columns' => $typed, 'Substitutes' => [['Column' => 'dot', 'Source' => '1', 'Substitute' => 'E90107']]]);
+check($bad->status === 201 && str_contains($bad->log[0], '"E90107" is not a colour code'), 'badge substitute must be a colour code');
+$bad = instance(17, ['Columns' => $typed, 'Substitutes' => [['Column' => 'ok', 'Source' => '1', 'Substitute' => 'Yes']]]);
+check($bad->status === 201 && str_contains($bad->log[0], 'only has the values true and false'), 'Bool substitute needs true or false');
+$bad = instance(18, ['Columns' => $typed, 'Substitutes' => [['Column' => 'id', 'Source' => 'false', 'Substitute' => 'No'], ['Column' => 'n', 'Source' => 'true', 'Substitute' => 'x']]]);
+check($bad->status === 201 && count($bad->log) === 2, 'true and false only in Bool columns');
+$good = instance(19, ['Columns' => $typed, 'Substitutes' => [['Column' => 'dot', 'Source' => 'true', 'Substitute' => '#43A047'],
+    ['Column' => 'ok', 'Source' => 'false', 'Substitute' => 'No'], ['Column' => 'n', 'Source' => '2', 'Substitute' => 'Two']]]);
+check($good->status === 102, 'valid substitutes, a badge may map true and false');
+
 // ---------------------------------------------------------------- API
 $m = instance(20, ['Columns' => $windows, 'Substitutes' => $substitutes, 'Sorting' => $sorting]);
-check($m->UpdateRow('{"id":"w1","room":"Living","state":0,"since":"08:12"}'), 'row inserted');
-check($m->UpdateRow('{"id":"w2","room":"Living","state":1}'), 'second row inserted');
+check($m->SetRow(['id' => 'w1', 'room' => 'Living', 'dot' => 0, 'since' => '08:12']), 'row inserted');
+check($m->SetRow(['id' => 'w2', 'room' => 'Living', 'dot' => 1]), 'second row inserted');
 check(count($m->GetRows()) === 2, 'two rows');
-check($m->UpdateRow('{"id":"w1","state":1,"since":null}'), 'partial update');
-check($m->GetRows()[0] === ['id' => 'w1', 'room' => 'Living', 'state' => 1], 'only given fields changed, null removes a field');
-check($m->UpdateRow('{"id":"w3","room":null,"extra":"kept"}'), 'insert ignores null fields');
-check($m->GetRows()[2] === ['id' => 'w3', 'extra' => 'kept'], 'fields without a column are stored');
-check(!isset(render($m)['Rows'][2]['extra']), 'fields without a column are not sent to the tile');
-check($m->UpdateRow('{"id":"w4","since":{"value":"3 days","color":"#E53935"}}'), 'value object with colour accepted');
-check($m->GetRows()[3]['since'] === ['value' => '3 days', 'color' => '#E53935'], 'value object stored');
-check($m->UpdateRow('{"id":"w5","since":{"value":"x"}}') && $m->GetRows()[4]['since'] === 'x', 'value object without colour stored as plain value');
-expectWarning(fn() => $m->UpdateRow('{"id":"w6","since":{"value":"x","color":"red"}}'), false, 'invalid colour rejected');
-expectWarning(fn() => $m->UpdateRow('{"id":"w6","since":[1,2]}'), false, 'nested array rejected');
-expectWarning(fn() => $m->UpdateRow('{"room":"x"}'), false, 'row without key rejected');
-expectWarning(fn() => $m->UpdateRow('{"id":""}'), false, 'empty key rejected');
-expectWarning(fn() => $m->UpdateRow('[1,2]'), false, 'list rejected');
-expectWarning(fn() => $m->UpdateRow('not json'), false, 'invalid JSON rejected');
+check($m->SetRow(['id' => 'w1', 'dot' => 1, 'since' => null]), 'partial update');
+check($m->GetRows()[0] === ['id' => 'w1', 'room' => 'Living', 'dot' => 1], 'only given values changed, null clears a value');
+check($m->SetRow(['id' => 'w3', 'room' => null, 'extra' => 'kept']), 'insert ignores null values');
+check($m->GetRows()[2] === ['id' => 'w3', 'extra' => 'kept'], 'values without a column are stored');
+check(!isset(render($m)['Rows'][2]['extra']), 'values without a column are not sent to the tile');
+check($m->SetRow(['id' => 'w4', 'since' => ['value' => '3 days', 'color' => '#E53935']]), 'value array with colour accepted');
+check($m->GetRows()[3]['since'] === ['value' => '3 days', 'color' => '#E53935'], 'value array stored');
+check($m->SetRow(['id' => 'w5', 'since' => ['value' => 'x']]) && $m->GetRows()[4]['since'] === 'x', 'value array without colour stored as plain value');
+expectWarning(fn() => $m->SetRow(['id' => 'w6', 'since' => ['value' => 'x', 'color' => 'red']]), false, 'invalid colour rejected');
+expectWarning(fn() => $m->SetRow(['id' => 'w6', 'since' => [1, 2]]), false, 'nested list rejected');
+expectWarning(fn() => $m->SetRow(['room' => 'x']), false, 'row without key rejected');
+expectWarning(fn() => $m->SetRow(['id' => '']), false, 'empty key rejected');
+expectWarning(fn() => $m->SetRow([1, 2]), false, 'list rejected');
 check($m->DeleteRow('w2') && !$m->DeleteRow('w2'), 'delete once');
 check(array_column($m->GetRows(), 'id') === ['w1', 'w3', 'w4', 'w5'], 'order kept after delete');
 
-check($m->SetRows('[{"id":"a","room":"R"},{"id":"b"}]') && count($m->GetRows()) === 2, 'set rows replaces all');
-expectWarning(fn() => $m->SetRows('[{"id":"a"},{"id":"a"}]'), false, 'duplicate keys rejected');
-expectWarning(fn() => $m->SetRows('{"id":"a"}'), false, 'object instead of array rejected');
-expectWarning(fn() => $m->SetRows('[{"room":"x"}]'), false, 'row without key rejected in set');
+check($m->SetRows([['id' => 'a', 'room' => 'R'], ['id' => 'b', 'since' => null]]) && count($m->GetRows()) === 2, 'set rows replaces all');
+check($m->GetRows()[1] === ['id' => 'b'], 'null in SetRows means no value');
+expectWarning(fn() => $m->SetRows([['id' => 'a'], ['id' => 'a']]), false, 'duplicate keys rejected');
+expectWarning(fn() => $m->SetRows(['id' => 'a']), false, 'single row instead of a list rejected');
+expectWarning(fn() => $m->SetRows([['room' => 'x']]), false, 'row without key rejected in set');
 check(count($m->GetRows()) === 2, 'rejected set changes nothing');
-check($m->SetRows('[]') && $m->GetRows() === [], 'empty set allowed');
+check($m->SetRows([]) && $m->GetRows() === [], 'empty set allowed');
 
-$m->SetRows('[{"id":"a"}]');
+$m->SetRows([['id' => 'a']]);
 $m->Clear();
 check($m->GetRows() === [], 'clear');
 check($GLOBALS['locks'] === [], 'locks released');
 
+// Columns without a value in any row are reported once per change.
+$m = instance(22, ['Columns' => $windows]);
+$m->SetRows([['id' => 'a', 'room' => 'R', 'dot' => 0, 'stateText' => 0, 'Since' => 'x']]);
+check($m->log === ['No row has a value for the column(s) since'], 'misspelled column reported');
+$m->SetRows([['id' => 'b', 'room' => 'R', 'dot' => 0, 'stateText' => 0, 'Since' => 'y']]);
+check(count($m->log) === 1, 'same finding not logged again');
+$m->SetRows([['id' => 'b', 'room' => 'R', 'dot' => 0, 'stateText' => 0, 'since' => 'y']]);
+$m->SetRows([['id' => 'b', 'room' => 'R', 'dot' => 0, 'since' => 'y']]);
+check(count($m->log) === 2 && str_ends_with($m->log[1], 'stateText'), 'new finding logged after a clean set');
+$m->SetRows([]);
+check(count($m->log) === 2, 'empty table is no finding');
+
 // Integer key: 5 and "5" are the same row.
 $m = instance(21, ['Columns' => [column('n', 'Integer', ['Key' => true]), column('v')]]);
-$m->UpdateRow('{"n":5,"v":"a"}');
-$m->UpdateRow('{"n":"5","v":"b"}');
+$m->SetRow(['n' => 5, 'v' => 'a']);
+$m->SetRow(['n' => '5', 'v' => 'b']);
 check(count($m->GetRows()) === 1 && $m->GetRows()[0]['v'] === 'b', 'key compared as text');
 check($m->DeleteRow('5'), 'delete by integer key as text');
 
 // ---------------------------------------------------------------- rendering
 $m = instance(30, ['Columns' => $windows]);
 $renders = $m->renders;
-$m->UpdateRow('{"id":"a","room":"R"}');
+$m->SetRow(['id' => 'a', 'room' => 'R']);
 check($m->renders === $renders + 1, 'change renders');
-$m->UpdateRow('{"id":"a","room":"R"}');
+$m->SetRow(['id' => 'a', 'room' => 'R']);
 check($m->renders === $renders + 1, 'unchanged data does not render again');
-$m->UpdateRow('{"id":"a","extra":"x"}');
-check($m->renders === $renders + 1, 'change of an unshown field does not render');
+$m->SetRow(['id' => 'a', 'extra' => 'x']);
+check($m->renders === $renders + 1, 'change of an unshown value does not render');
+check(render($m)['Rows'][0] === ['id' => 'a', 'room' => 'R'], 'tile gets the values by column ID');
 $m->RequestAction('Refresh', 0);
 check($m->renders === $renders + 2, 'refresh always renders');
 $html = $m->GetVisualizationTile();
 check(str_contains($html, 'let data = {') && !str_contains($html, '/*DATA*/'), 'tile contains initial data');
-$m->UpdateRow('{"id":"x","room":"</script><script>alert(1)</script>"}');
+$m->SetRow(['id' => 'x', 'room' => '</script><script>alert(1)</script>']);
 check(!str_contains($m->GetVisualizationTile(), '</script><script>alert'), 'initial data cannot close the script');
 
 $restored = new TableView(30); $restored->properties = $m->properties; $restored->attributes = $m->attributes; $restored->Create(); $restored->ApplyChanges();
@@ -175,11 +203,12 @@ $find = function (array $elements, string $name) use (&$find): ?array {
     }
     return null;
 };
+check(!in_array('Field', array_column($find($form['elements'], 'Columns')['columns'], 'name'), true), 'form has no field column');
 $options = array_column($find($form['elements'], 'Substitutes')['columns'][0]['edit']['options'], 'value');
 check($options === ['id', 'room', 'dot', 'stateText', 'since'], 'column options in substitutes');
 check($find($form['elements'], 'Sorting')['columns'][0]['add'] === 'id', 'first column is the default for sorting');
-$m->RequestAction('UpdateColumnOptions', json_encode([['ID' => '', 'Field' => 'x'], ['ID' => 'y', 'Field' => 'z']]));
-check(array_column(json_decode($m->formFields['Sorting']['columns'], true)[0]['edit']['options'], 'value') === ['x', 'y'], 'unsaved columns update the options');
+$m->RequestAction('UpdateColumnOptions', json_encode([['ID' => ''], ['ID' => 'y'], ['ID' => 'x'], ['ID' => 'y']]));
+check(array_column(json_decode($m->formFields['Sorting']['columns'], true)[0]['edit']['options'], 'value') === ['y', 'x'], 'unsaved columns update the options');
 
 // Every caption in form.json is translated.
 $locale = json_decode(file_get_contents(__DIR__ . '/../TableView/locale.json'), true)['translations'];

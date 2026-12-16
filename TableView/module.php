@@ -25,8 +25,8 @@ class TableView extends IPSModuleStrict
         parent::Create();
 
         $this->RegisterPropertyString('Columns', json_encode([
-            $this->DefaultColumn('id', 'id', 'ID', 'String', true, self::DISPLAY_NEVER),
-            $this->DefaultColumn('name', 'name', $this->Translate('Name'), 'String', false, self::DISPLAY_ALWAYS)
+            $this->DefaultColumn('id', 'ID', 'String', true, self::DISPLAY_NEVER),
+            $this->DefaultColumn('name', $this->Translate('Name'), 'String', false, self::DISPLAY_ALWAYS)
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
         $this->RegisterPropertyString('Substitutes', '[]');
         $this->RegisterPropertyString('Sorting', '[]');
@@ -94,25 +94,28 @@ class TableView extends IPSModuleStrict
     // Public API
     // ------------------------------------------------------------------
 
-    /** Replaces all rows. $Rows is a JSON array of objects. */
-    public function SetRows(string $Rows): bool
+    /**
+     * Replaces all rows. $Rows is a list of rows; each row is an array that
+     * maps column IDs to values. A missing value and null both leave the
+     * cell empty.
+     */
+    public function SetRows(array $Rows): bool
     {
         $key = $this->KeyField();
         if ($key === null) {
             return $this->ReportError('The column configuration is invalid.');
         }
 
-        $decoded = json_decode($Rows, true);
-        if (!is_array($decoded) || !array_is_list($decoded)) {
-            return $this->ReportError('Rows must be a JSON array of objects.');
+        if (!array_is_list($Rows)) {
+            return $this->ReportError('Rows must be a list of rows.');
         }
 
         $rows = [];
         $keys = [];
-        foreach ($decoded as $row) {
+        foreach ($Rows as $row) {
             $row = $this->CleanRow($row);
             if ($row === null) {
-                return $this->ReportError('Each row must be a JSON object with valid values.');
+                return $this->ReportError('Each row must be an array of column IDs and valid values.');
             }
             $value = $this->KeyValue($row, $key);
             if ($value === null) {
@@ -125,24 +128,25 @@ class TableView extends IPSModuleStrict
             $rows[] = $row;
         }
 
-        return $this->ModifyRows(fn(array $current): array => $rows);
+        $result = $this->ModifyRows(fn(array $current): array => $rows);
+        $this->WarnUnusedColumns($rows);
+        return $result;
     }
 
     /**
-     * Inserts a row or changes the given fields of an existing row with the
-     * same key. A field with the value null is removed.
+     * Inserts a row, or changes the given values of the existing row with the
+     * same key. Values that are not given stay unchanged; null clears a value.
      */
-    public function UpdateRow(string $Row): bool
+    public function SetRow(array $Row): bool
     {
         $key = $this->KeyField();
         if ($key === null) {
             return $this->ReportError('The column configuration is invalid.');
         }
 
-        $decoded = json_decode($Row, true);
-        $row = is_array($decoded) ? $this->CleanRow($decoded, true) : null;
+        $row = $this->CleanRow($Row, true);
         if ($row === null) {
-            return $this->ReportError('The row must be a JSON object with valid values.');
+            return $this->ReportError('The row must be an array of column IDs and valid values.');
         }
         $value = $this->KeyValue($row, $key);
         if ($value === null) {
@@ -220,6 +224,43 @@ class TableView extends IPSModuleStrict
         return true;
     }
 
+    /**
+     * Writes a warning to the message log when a column ID occurs in none of
+     * the rows, typically a misspelled ID. Only when the set changes, so a
+     * script that sets the rows regularly does not flood the log.
+     */
+    private function WarnUnusedColumns(array $Rows): void
+    {
+        $config = $this->ReadConfiguration();
+        if ($config === null) {
+            return;
+        }
+        $unused = [];
+        if ($Rows !== []) {
+            foreach (array_column($config['Columns'], 'ID') as $id) {
+                $used = false;
+                foreach ($Rows as $row) {
+                    if (array_key_exists($id, $row)) {
+                        $used = true;
+                        break;
+                    }
+                }
+                if (!$used) {
+                    $unused[] = $id;
+                }
+            }
+        }
+
+        $signature = implode("\n", $unused);
+        if ($signature === $this->GetBuffer('UnusedColumns')) {
+            return;
+        }
+        $this->SetBuffer('UnusedColumns', $signature);
+        if ($unused !== []) {
+            $this->LogMessage(sprintf($this->Translate('No row has a value for the column(s) %s'), implode(', ', $unused)), KL_WARNING);
+        }
+    }
+
     private function LoadRows(): array
     {
         $rows = json_decode($this->ReadAttributeString('Rows'), true);
@@ -227,8 +268,8 @@ class TableView extends IPSModuleStrict
     }
 
     /**
-     * Accepts scalars and value objects {"value": scalar, "color": "#hex"}.
-     * Null is only allowed in UpdateRow, where it removes the field.
+     * Accepts scalars and value arrays ['value' => scalar, 'color' => '#hex'].
+     * Null is kept only for SetRow, where it removes the value.
      */
     private function CleanRow(mixed $Row, bool $AllowNull = false): ?array
     {
@@ -298,12 +339,11 @@ class TableView extends IPSModuleStrict
 
         foreach ($this->ReadList('Columns') as $index => $entry) {
             $row = $index + 1;
-            $field = trim((string) ($entry['Field'] ?? ''));
-            $id = trim((string) ($entry['ID'] ?? '')) ?: $field;
+            $id = trim((string) ($entry['ID'] ?? ''));
             $type = (string) ($entry['Type'] ?? '');
 
-            if ($field === '') {
-                $Problems[] = sprintf($this->Translate('Column %d: field is empty'), $row);
+            if ($id === '') {
+                $Problems[] = sprintf($this->Translate('Column %d: ID is empty'), $row);
                 continue;
             }
             if (isset($columns[$id])) {
@@ -316,7 +356,7 @@ class TableView extends IPSModuleStrict
             }
             if ((bool) ($entry['Key'] ?? false)) {
                 $keys++;
-                $keyField = $field;
+                $keyField = $id;
                 if (!in_array($type, self::KEY_TYPES, true)) {
                     $Problems[] = sprintf($this->Translate('Column %d: the key must be of type String or Integer'), $row);
                 }
@@ -324,7 +364,6 @@ class TableView extends IPSModuleStrict
 
             $columns[$id] = [
                 'ID'       => $id,
-                'Field'    => $field,
                 'Caption'  => (string) ($entry['Caption'] ?? ''),
                 'Type'     => $type,
                 'Display'  => max(self::DISPLAY_ALWAYS, min(self::DISPLAY_NEVER, (int) ($entry['Display'] ?? 0))),
@@ -353,7 +392,22 @@ class TableView extends IPSModuleStrict
                 $Problems[] = sprintf($this->Translate('Substitute %d: value "%s" is defined twice'), $index + 1, $source);
                 continue;
             }
-            $substitutes[$column][$source] = (string) ($entry['Substitute'] ?? '');
+            $substitute = (string) ($entry['Substitute'] ?? '');
+            $type = $columns[$column]['Type'];
+            if ($type === 'Badge' && preg_match(self::COLOR_PATTERN, $substitute) !== 1) {
+                $Problems[] = sprintf($this->Translate('Substitute %d: "%s" is not a colour code like #43A047'), $index + 1, $substitute);
+                continue;
+            }
+            $isBool = in_array($source, ['true', 'false'], true);
+            if ($type === 'Bool' && !$isBool) {
+                $Problems[] = sprintf($this->Translate('Substitute %d: a Bool column only has the values true and false'), $index + 1);
+                continue;
+            }
+            if ($type !== 'Bool' && $type !== 'Badge' && $isBool) {
+                $Problems[] = sprintf($this->Translate('Substitute %d: true and false only occur in Bool columns'), $index + 1);
+                continue;
+            }
+            $substitutes[$column][$source] = $substitute;
         }
 
         $sorting = [];
@@ -398,10 +452,10 @@ class TableView extends IPSModuleStrict
         return array_values(array_filter($decoded, 'is_array'));
     }
 
-    private function DefaultColumn(string $ID, string $Field, string $Caption, string $Type, bool $Key, int $Display): array
+    private function DefaultColumn(string $ID, string $Caption, string $Type, bool $Key, int $Display): array
     {
         return [
-            'ID' => $ID, 'Field' => $Field, 'Caption' => $Caption, 'Type' => $Type, 'Key' => $Key,
+            'ID' => $ID, 'Caption' => $Caption, 'Type' => $Type, 'Key' => $Key,
             'Display' => $Display, 'Prefix' => '', 'Postfix' => '', 'Decimals' => 0,
             'Sortable' => true, 'Group' => false, 'VAlign' => 0
         ];
@@ -413,13 +467,14 @@ class TableView extends IPSModuleStrict
 
     private function BuildRenderData(): array
     {
-        $config = $this->ReadConfiguration();
+        $problems = [];
+        $config = $this->ReadConfiguration($problems);
         $data = [
             'InstanceID' => $this->InstanceID,
             'Borders'    => max(0, min(2, $this->ReadPropertyInteger('Borders'))),
             'Header'     => $this->ReadPropertyBoolean('ShowHeader'),
             'EmptyText'  => $this->ReadPropertyString('EmptyText'),
-            'Error'      => $config === null ? $this->Translate('Invalid configuration, see message log') : '',
+            'Error'      => $problems === [] ? '' : $this->Translate('Invalid configuration') . "\n" . implode("\n", $problems),
             'Columns'    => [],
             'Substitutes' => (object) [],
             'Sorting'    => [],
@@ -429,7 +484,7 @@ class TableView extends IPSModuleStrict
             return $data;
         }
 
-        $fields = array_unique(array_column($config['Columns'], 'Field'));
+        $fields = array_column($config['Columns'], 'ID');
         $data['Columns'] = $config['Columns'];
         $data['Substitutes'] = $config['Substitutes'];
         $data['Sorting'] = $config['Sorting'];
@@ -489,7 +544,7 @@ class TableView extends IPSModuleStrict
             if (!is_array($column)) {
                 continue;
             }
-            $id = trim((string) ($column['ID'] ?? '')) ?: trim((string) ($column['Field'] ?? ''));
+            $id = trim((string) ($column['ID'] ?? ''));
             if ($id !== '' && !in_array($id, $ids, true)) {
                 $ids[] = $id;
             }

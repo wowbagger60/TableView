@@ -48,8 +48,8 @@ in der Instanzkonfiguration definiert, die Zeilen von Scripts gefüllt.
 ```php
 $TableID = 12345; // ID der TableView-Instanz
 
-TABVI_UpdateRow($TableID, json_encode(['id' => 'nas', 'name' => 'NAS']));
-TABVI_UpdateRow($TableID, json_encode(['id' => 'router', 'name' => 'Router']));
+TABVI_SetRow($TableID, ['id' => 'nas', 'name' => 'NAS']);
+TABVI_SetRow($TableID, ['id' => 'router', 'name' => 'Router']);
 ```
 
 4. Eine Zeile wieder entfernen:
@@ -65,11 +65,10 @@ Reihenfolge.
 
 | Einstellung | Bedeutung |
 |---|---|
-| ID | Name der Spalte in Ersetzungen und Sortierung. Leer = Feld. Nötig, wenn zwei Spalten dasselbe Feld zeigen. |
-| Feld | Name des Werts in den Zeilendaten |
+| ID | Eindeutiger Name der Spalte. Die Zeilen verwenden ihn als Name des Werts, Ersetzungen und Sortierung verweisen darauf. Gross- und Kleinschreibung zählt. |
 | Überschrift | Text im Spaltenkopf und in der Detailansicht |
 | Typ | String, Integer, Float, Bool oder Badge |
-| Schlüssel | Genau eine Spalte ist der Schlüssel (Typ String oder Integer). Er bestimmt, welche Zeile `UpdateRow` ändert. |
+| Schlüssel | Genau eine Spalte ist der Schlüssel (Typ String oder Integer). Er bestimmt, welche Zeile `SetRow` ändert. |
 | Anzeige | Immer, Wenn Platz oder Nie. Spalten mit «Nie» dienen z. B. als Sortierspalte. |
 | Präfix, Suffix | Text vor bzw. nach dem Wert, z. B. `h` oder `Mbit/s`. Nicht bei Bool und nicht bei ersetzten Werten. |
 | Nachkommastellen | Nur für Float |
@@ -105,9 +104,13 @@ Eine **Badge**-Spalte zeigt nur einen farbigen Punkt. Der Wert ist ein Farbcode
 Ohne Ersetzungen muss das Script den Farbcode selbst liefern. Wählen Sie Farben,
 die im hellen und im dunklen Theme gut sichtbar sind.
 
-Wer dasselbe Feld als Punkt und als Text zeigen will, legt zwei Spalten mit
-demselben Feld und verschiedenen IDs an, z. B. `dot` (Badge) und `state`
-(Integer mit Ersetzungen `0` → «Offen»).
+Wer denselben Wert als Punkt und als Text zeigen will, legt zwei Spalten an,
+z. B. `dot` (Badge) und `state` (Integer mit Ersetzung `0` → «Offen»), und
+schickt den Wert in beiden: `['dot' => 0, 'state' => 0]`.
+
+Beim Übernehmen prüft das Modul die Ersetzungen: Bei einer Badge-Spalte muss der
+Ersatzwert ein Farbcode sein, eine Bool-Spalte kennt nur `true` und `false`, und
+`true`/`false` gibt es nur in Bool- und Badge-Spalten.
 
 ## 5. Sortierung
 
@@ -155,27 +158,32 @@ Tabellenkalkulation:
 Die Detailansicht nennt den Grund. Fehlende oder leere Werte sind kein Fehler,
 die Zelle bleibt leer.
 
-Eine ungültige Konfiguration (keine oder mehrere Schlüsselspalten, doppelte
-Spalten-IDs, unbekannte Spalten in Ersetzungen oder Sortierung) setzt die Instanz
-in einen Fehlerstatus. Die Gründe stehen in den Meldungen, die Kachel zeigt einen
-Hinweis.
+Eine ungültige Konfiguration (keine oder mehrere Schlüsselspalten, leere oder
+doppelte Spalten-IDs, unbekannte Spalten in Ersetzungen oder Sortierung,
+unpassende Ersetzungen) setzt die Instanz in einen Fehlerstatus. Die Kachel und
+die Meldungen nennen alle Gründe.
+
+Hat nach `TABVI_SetRows` keine Zeile einen Wert für eine Spalte, steht eine
+Warnung in den Meldungen, meist ist die ID falsch geschrieben. Dieselbe Warnung
+erscheint nur einmal, bis sich der Befund ändert.
 
 ## 8. PHP-API
 
-Alle Funktionen erwarten bzw. liefern Zeilen als JSON-Objekte. Ein Wert ist ein
-Text, eine Zahl, ein Bool oder ein Objekt mit Schriftfarbe:
-`{"value": 100, "color": "#FB8C00"}`.
+Eine Zeile ist ein PHP-Array mit den Spalten-IDs als Schlüssel. Ein Wert ist ein
+Text, eine Zahl, ein Bool oder ein Array mit Schriftfarbe:
+`['value' => 100, 'color' => '#FB8C00']`. `null` bedeutet «kein Wert», die
+Zelle bleibt leer.
 
 | Funktion | Wirkung |
 |---|---|
-| `TABVI_SetRows(int $InstanceID, string $Rows): bool` | Ersetzt alle Zeilen. `$Rows` ist ein JSON-Array von Objekten. |
-| `TABVI_UpdateRow(int $InstanceID, string $Row): bool` | Fügt eine Zeile ein oder ändert eine bestehende mit demselben Schlüssel. Nur die mitgegebenen Felder ändern sich; ein Feld mit `null` wird entfernt. |
+| `TABVI_SetRows(int $InstanceID, array $Rows): bool` | Ersetzt alle Zeilen. `$Rows` ist eine Liste von Zeilen. |
+| `TABVI_SetRow(int $InstanceID, array $Row): bool` | Fügt eine Zeile ein oder ändert die bestehende mit demselben Schlüssel. Nur die mitgegebenen Werte ändern sich; `null` löscht einen Wert. |
 | `TABVI_DeleteRow(int $InstanceID, string $Key): bool` | Entfernt die Zeile mit diesem Schlüssel. `false`, wenn es keine gibt. |
 | `TABVI_Clear(int $InstanceID): void` | Entfernt alle Zeilen |
 | `TABVI_GetRows(int $InstanceID): array` | Liefert alle Zeilen |
 
 Schlüssel werden als Text verglichen: `5` und `"5"` sind dieselbe Zeile.
-Felder ohne Spalte werden gespeichert, aber nicht angezeigt. Die Zeilen bleiben
+Werte ohne Spalte werden gespeichert, aber nicht angezeigt. Die Zeilen bleiben
 bei einem Neustart erhalten.
 
 Beispiel offene Fenster:
@@ -184,16 +192,17 @@ Beispiel offene Fenster:
 $TableID = 12345;
 
 // Fenster geöffnet
-TABVI_UpdateRow($TableID, json_encode([
+TABVI_SetRow($TableID, [
     'id'      => 'wz.ost',
     'ord'     => 1,
     'raum'    => 'Wohnzimmer',
     'fenster' => 'Fenster Ost',
-    'zustand' => 0
-]));
+    'zustand' => 0,
+    'seit'    => '08:12'
+]);
 
-// Fenster gekippt: nur der Zustand ändert sich
-TABVI_UpdateRow($TableID, json_encode(['id' => 'wz.ost', 'zustand' => 1]));
+// Fenster gekippt: nur der Zustand ändert sich, die Zeit wird geleert
+TABVI_SetRow($TableID, ['id' => 'wz.ost', 'zustand' => 1, 'seit' => null]);
 
 // Fenster geschlossen
 TABVI_DeleteRow($TableID, 'wz.ost');
@@ -211,6 +220,18 @@ Dieses Modul ist kostenlos. Schenkungen als Unterstützung für den Autor werden
 gerne angenommen: PayPal an ueli.schweizer@cassanis.fr
 
 ## 11. Änderungen
+
+### 1.0 Build 2
+
+- Die Spalten haben kein separates Feld mehr: Die ID ist der Name des Werts in
+  den Zeilen. Bestehende Spalten bitte prüfen.
+- `TABVI_SetRows` und `TABVI_SetRow` nehmen PHP-Arrays statt JSON-Texten.
+- `TABVI_UpdateRow` heisst neu `TABVI_SetRow`.
+- `null` löscht einen Wert, auch in `TABVI_SetRows`.
+- Ersetzungen werden geprüft (Farbcode bei Badge, `true`/`false` nur bei Bool).
+- Die Kachel nennt alle Konfigurationsfehler; Warnung bei Spalten ohne Wert.
+- Die Kachel hält die Ränder ein, die Symcon vorgibt, und liegt nicht mehr
+  unter dem Titel.
 
 ### 1.0 Build 1
 
