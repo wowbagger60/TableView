@@ -211,6 +211,11 @@ accepted: PayPal to ueli.schweizer@cassanis.fr
 
 ## 11. Changes
 
+### 1.0 Build 3
+
+- The tile always keeps the title area free at the top, also when the title is
+  hidden: the maximize button is there.
+
 ### 1.0 Build 2
 
 - Columns no longer have a separate field: the ID is the name of the value in

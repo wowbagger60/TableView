@@ -126,11 +126,18 @@
 
         // Newer Symcon versions pad <html> and set theme variables themselves.
         // Older ones pass margins and colours as URL parameters (as NoticeBoard reads them).
+        // The top margin is at least the height of the title area: Symcon draws
+        // the maximize button there even when the title is hidden.
+        const TITLE_SPACE = 60;
         const htmlStyle = getComputedStyle(document.documentElement);
-        if (!parseFloat(htmlStyle.paddingTop)) {
-            const px = (name, fallback) => (parseFloat(params.get(name) || fallback)) + 'px';
-            const side = px('marginside', '20');
-            document.body.style.padding = px('margintop', '60') + ' ' + side + ' ' + px('marginbottom', '15') + ' ' + side;
+        const htmlTop = parseFloat(htmlStyle.paddingTop) || 0;
+        if (!htmlTop) {
+            const num = (name, fallback) => parseFloat(params.get(name) || fallback);
+            const side = num('marginside', 20) + 'px';
+            const top = Math.max(num('margintop', TITLE_SPACE), TITLE_SPACE) + 'px';
+            document.body.style.padding = top + ' ' + side + ' ' + num('marginbottom', 15) + 'px ' + side;
+        } else if (htmlTop < TITLE_SPACE) {
+            document.body.style.paddingTop = (TITLE_SPACE - htmlTop) + 'px';
         }
         const hex = name => /^[0-9a-f]{3}([0-9a-f]{3})?$/i.test(params.get(name) || '') ? '#' + params.get(name) : null;
         if (!htmlStyle.getPropertyValue('--content-color').trim() && hex('textcolor')) {

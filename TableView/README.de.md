@@ -221,6 +221,11 @@ gerne angenommen: PayPal an ueli.schweizer@cassanis.fr
 
 ## 11. Änderungen
 
+### 1.0 Build 3
+
+- Die Kachel hält oben immer den Platz des Titels frei, auch bei ausgeblendetem
+  Titel: Dort liegt die Maximieren-Schaltfläche.
+
 ### 1.0 Build 2
 
 - Die Spalten haben kein separates Feld mehr: Die ID ist der Name des Werts in
