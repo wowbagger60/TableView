@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        @font-face {
+            font-family: "Poppins";
+            src: url("/assets/google_fonts/Poppins-Light.ttf") format("truetype");
+            font-weight: 300;
+            font-style: normal;
+        }
+
+        * { box-sizing: border-box; }
+
+        html, body {
+            height: 100%;
+            margin: 0;
+            overflow: hidden;
+        }
+
+        body {
+            font-family: "Poppins", sans-serif;
+            font-weight: 300;
+            letter-spacing: .25px;
+            font-size: 14px;
+            color: var(--content-color, #000);
+        }
+
+        .tabvi { position: relative; height: 100%; display: flex; flex-direction: column; }
+        .tabvi-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+        .tabvi table { width: 100%; border-collapse: separate; border-spacing: 0; }
+
+        .tabvi th {
+            position: sticky; top: 0; z-index: 1;
+            background: var(--card-color, #fff);
+            font-size: .8em; font-weight: 300; text-align: left; white-space: nowrap; user-select: none;
+            color: color-mix(in srgb, var(--content-color, #000) 60%, transparent);
+            padding: 4px 8px;
+            border-bottom: 1px solid color-mix(in srgb, var(--content-color, #000) 25%, transparent);
+        }
+        .tabvi th.tabvi-sortable { cursor: pointer; }
+        .tabvi .tabvi-arrow { font-size: .8em; margin-left: 3px; }
+
+        .tabvi td { padding: 6px 8px; white-space: nowrap; vertical-align: middle; cursor: pointer; }
+        .tabvi td.tabvi-groupcell { cursor: default; }
+        .tabvi td.tabvi-top { vertical-align: top; }
+        .tabvi.tabvi-wrap td.tabvi-str { white-space: normal; }
+        .tabvi .tabvi-num { text-align: right; font-variant-numeric: tabular-nums; }
+        .tabvi .tabvi-center { text-align: center; }
+
+        .tabvi.tabvi-b-1 td, .tabvi.tabvi-b-2 td { border-top: 1px solid color-mix(in srgb, var(--content-color, #000) 12%, transparent); }
+        .tabvi.tabvi-b-2 td:not(.tabvi-last), .tabvi.tabvi-b-2 th:not(.tabvi-last) { border-right: 1px solid color-mix(in srgb, var(--content-color, #000) 12%, transparent); }
+        .tabvi tbody tr:first-child td { border-top: none; }
+        .tabvi tr.tabvi-gstart td { border-top: 1px solid color-mix(in srgb, var(--content-color, #000) 35%, transparent); }
+        .tabvi tbody tr.tabvi-gstart:first-child td { border-top: none; }
+
+        .tabvi small { font-size: 75%; opacity: .7; margin-left: 2px; }
+        .tabvi .tabvi-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: middle; }
+        .tabvi .tabvi-dot-err {
+            display: inline-flex; width: 14px; height: 14px; border-radius: 50%; vertical-align: middle;
+            align-items: center; justify-content: center; font-size: 9px; line-height: 1;
+            border: 1px dashed color-mix(in srgb, var(--content-color, #000) 60%, transparent);
+            color: color-mix(in srgb, var(--content-color, #000) 70%, transparent);
+        }
+        .tabvi .tabvi-err { color: #E53935; }
+        .tabvi-message {
+            display: flex; align-items: center; justify-content: center; height: 100%; padding: 8px; text-align: center;
+            color: color-mix(in srgb, var(--content-color, #000) 60%, transparent);
+        }
+        .tabvi-message.tabvi-err { color: #E53935; }
+
+        .tabvi button {
+            font: inherit; font-size: 11px; font-weight: normal; height: 22px; padding: 0 10px;
+            border: none; border-radius: 6px; cursor: pointer;
+            background: var(--accent-color, #1E88E5); color: var(--on-accent-color, #fff);
+        }
+        .tabvi button.tabvi-reset { height: 18px; padding: 0 6px; margin-left: 6px; font-size: 10px; vertical-align: middle; }
+
+        .tabvi-detail { position: absolute; inset: 0; z-index: 2; display: none; flex-direction: column; background: var(--card-color, #fff); }
+        .tabvi-detail.open { display: flex; }
+        .tabvi-detail-head { display: flex; justify-content: flex-end; padding-bottom: 6px; }
+        .tabvi-detail dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; overflow: auto; align-content: start; }
+        .tabvi-detail dt { font-size: .8em; padding-top: 2px; color: color-mix(in srgb, var(--content-color, #000) 60%, transparent); }
+        .tabvi-detail dd { margin: 0; overflow-wrap: anywhere; }
+        .tabvi-detail .tabvi-reason { display: block; font-size: .8em; color: #E53935; }
+    </style>
+</head>
+<body>
+<div class="tabvi" id="tabvi">
+    <div class="tabvi-scroll"></div>
+    <div class="tabvi-detail">
+        <div class="tabvi-detail-head"><button type="button" class="tabvi-close"></button></div>
+        <dl></dl>
+    </div>
+</div>
+
+<script>
+    /*DATA*/
+
+    (function () {
+        const COLOR = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
+        const DISPLAY_IF_SPACE = 1, DISPLAY_NEVER = 2;
+
+        const t = s => (typeof translate === 'function' ? translate(s) : s);
+        const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const keyOf = v => typeof v === 'boolean' ? (v ? 'true' : 'false') : String(v);
+        const isEmpty = v => v === undefined || v === null || v === '';
+        const short = s => { s = String(s); return s.length > 8 ? s.slice(0, 7) + '…' : s; };
+
+        const root = document.getElementById('tabvi');
+        const scroll = root.querySelector('.tabvi-scroll');
+        const detail = root.querySelector('.tabvi-detail');
+        detail.querySelector('.tabvi-close').textContent = t('Close');
+
+        const hidden = new Set();
+        let wrap = false;
+        let sort = null;      // current sorting, null = default
+        let shown = [];       // rows in display order
+        let detailKey = null; // key of the row in the detail view
+
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('fontsize')) {
+            document.body.style.fontSize = parseFloat(params.get('fontsize')) + 'px';
+        }
+
+        // ------------------------------------------------------------- sorting state
+
+        const defaultSort = () => (data.Sorting || []).map(s => ({ col: s.Column, desc: !!s.Descending }));
+        const storageKey = () => 'tabvi.sort.' + data.InstanceID;
+
+        function loadSort() {
+            sort = null;
+            try {
+                const stored = JSON.parse(localStorage.getItem(storageKey()) || 'null');
+                if (stored && stored.base === JSON.stringify(defaultSort())) {
+                    sort = stored.sort;
+                }
+            } catch (e) { /* no storage */ }
+        }
+
+        function saveSort() {
+            try {
+                if (sort === null) {
+                    localStorage.removeItem(storageKey());
+                } else {
+                    localStorage.setItem(storageKey(), JSON.stringify({ base: JSON.stringify(defaultSort()), sort }));
+                }
+            } catch (e) { /* no storage */ }
+        }
+
+        const currentSort = () => sort || defaultSort();
+
+        // ------------------------------------------------------------- cells
+
+        function cell(col, raw) {
+            let value = raw, color = null;
+            if (raw !== null && typeof raw === 'object') { value = raw.value; color = raw.color; }
+            const r = { value, sort: value, empty: isEmpty(value), html: '', text: '' };
+            if (r.empty) {
+                return r;
+            }
+
+            const fail = reason => {
+                r.error = reason + ': ' + value;
+                r.text = '#' + short(value) + '?';
+                r.html = col.Type === 'Badge'
+                    ? '<span class="tabvi-dot-err">?</span>'
+                    : '<span class="tabvi-err">' + esc(r.text) + '</span>';
+                return r;
+            };
+
+            const valid = {
+                String: typeof value === 'string' || typeof value === 'number',
+                Integer: Number.isInteger(value),
+                Float: typeof value === 'number',
+                Bool: typeof value === 'boolean',
+                Badge: ['string', 'number', 'boolean'].includes(typeof value)
+            }[col.Type];
+            if (!valid) {
+                return fail(t('Invalid value for type') + ' ' + col.Type);
+            }
+
+            const map = (data.Substitutes || {})[col.ID];
+            let sub;
+            if (map) {
+                sub = map[keyOf(value)];
+                if (sub === undefined) {
+                    return fail(t('No substitute'));
+                }
+            }
+
+            r.text = keyOf(value);
+            if (col.Type === 'Badge') {
+                const c = sub !== undefined ? sub : String(value);
+                if (!COLOR.test(c)) {
+                    return fail(t('Invalid colour code'));
+                }
+                r.html = '<span class="tabvi-dot" style="background:' + c + ';box-shadow:0 0 6px ' + c + '"></span>';
+                r.detail = r.html + ' ' + esc(value);
+                return r;
+            }
+
+            let html;
+            if (sub !== undefined) {
+                html = esc(sub);
+            } else {
+                if (col.Type === 'Float' || col.Type === 'Integer') {
+                    const d = col.Type === 'Float' ? col.Decimals : 0;
+                    html = esc(new Intl.NumberFormat(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }).format(value));
+                } else if (col.Type === 'Bool') {
+                    html = value ? '✓' : '–';
+                } else {
+                    html = esc(value);
+                }
+                if (col.Type !== 'Bool') {
+                    html = esc(col.Prefix) + html + (col.Postfix ? '<small>' + esc(col.Postfix) + '</small>' : '');
+                }
+            }
+            r.text = html;
+            r.html = color ? '<span style="color:' + color + '">' + html + '</span>' : html;
+            return r;
+        }
+
+        function compare(a, b) {
+            if (typeof a === 'number' && typeof b === 'number') return a - b;
+            if (typeof a === 'boolean' && typeof b === 'boolean') return a - b;
+            return String(a).localeCompare(String(b), undefined, { sensitivity: 'base' });
+        }
+
+        function keyColumn() {
+            return (data.Columns || []).find(c => c.Key);
+        }
+
+        function buildRows() {
+            const columns = data.Columns || [];
+            const key = keyColumn();
+            const rows = (data.Rows || []).map(raw => {
+                const cells = {};
+                columns.forEach(c => cells[c.ID] = cell(c, raw[c.Field]));
+                return { cells, key: key ? keyOf(cells[key.ID].value) : '' };
+            });
+            const order = currentSort();
+            return rows.sort((x, y) => {
+                for (const s of order) {
+                    const a = x.cells[s.col], b = y.cells[s.col];
+                    if (!a) continue;
+                    if (a.empty || b.empty) {
+                        if (a.empty !== b.empty) return a.empty ? 1 : -1;  // empty values always last
+                        continue;
+                    }
+                    const c = compare(a.sort, b.sort);
+                    if (c) return s.desc ? -c : c;
+                }
+                return 0;
+            });
+        }
+
+        // ------------------------------------------------------------- rendering
+
+        function render() {
+            root.className = 'tabvi tabvi-b-' + (data.Borders || 0) + (wrap ? ' tabvi-wrap' : '');
+            const scrollTop = scroll.scrollTop;
+
+            if (data.Error) {
+                scroll.innerHTML = '<div class="tabvi-message tabvi-err">' + esc(data.Error) + '</div>';
+                return;
+            }
+
+            const rows = buildRows();
+            shown = rows;
+            if (!rows.length) {
+                scroll.innerHTML = '<div class="tabvi-message">' + esc(data.EmptyText || '') + '</div>';
+                return;
+            }
+
+            const cols = data.Columns.filter(c => c.Display !== DISPLAY_NEVER && !hidden.has(c.ID));
+            const align = c => c.Type === 'Badge' ? ' tabvi-center' : (c.Type === 'Integer' || c.Type === 'Float') ? ' tabvi-num' : '';
+
+            // Grouping is hierarchical and merges only consecutive equal values.
+            const groups = cols.filter(c => c.Group);
+            const span = rows.map(() => ({}));
+            groups.forEach((c, gi) => {
+                let start = 0;
+                for (let i = 0; i < rows.length; i++) {
+                    const parentMerged = gi === 0 || span[i][groups[gi - 1].ID] === 0;
+                    const same = i > 0 && parentMerged && rows[i].cells[c.ID].text === rows[i - 1].cells[c.ID].text;
+                    if (same) { span[i][c.ID] = 0; span[start][c.ID]++; }
+                    else { start = i; span[i][c.ID] = 1; }
+                }
+            });
+
+            const order = currentSort();
+            let h = '<table>';
+            if (data.Header) {
+                h += '<thead><tr>';
+                cols.forEach((c, i) => {
+                    let mark = '';
+                    if (order.length && order[0].col === c.ID) {
+                        mark = '<span class="tabvi-arrow">' + (order[0].desc ? '▼' : '▲') + '</span>';
+                        if (sort !== null) {
+                            mark += '<button type="button" class="tabvi-reset" title="' + esc(t('Restore default sorting')) + '">↺</button>';
+                        }
+                    }
+                    const cls = (c.Sortable ? 'tabvi-sortable' : '') + align(c) + (i === cols.length - 1 ? ' tabvi-last' : '');
+                    h += '<th data-col="' + esc(c.ID) + '" class="' + cls.trim() + '">' + esc(c.Caption) + mark + '</th>';
+                });
+                h += '</tr></thead>';
+            }
+
+            h += '<tbody>';
+            rows.forEach((r, i) => {
+                const gstart = groups.length && i > 0 && span[i][groups[0].ID] !== 0;
+                h += '<tr data-i="' + i + '"' + (gstart ? ' class="tabvi-gstart"' : '') + '>';
+                cols.forEach((c, ci) => {
+                    let rowspan = '', cls = align(c);
+                    if (c.Group) {
+                        if (span[i][c.ID] === 0) return;
+                        if (span[i][c.ID] > 1) {
+                            rowspan = ' rowspan="' + span[i][c.ID] + '"';
+                            cls += ' tabvi-groupcell';
+                        }
+                    }
+                    if (c.Type === 'String') cls += ' tabvi-str';
+                    if (c.Top) cls += ' tabvi-top';
+                    if (ci === cols.length - 1) cls += ' tabvi-last';
+                    h += '<td' + rowspan + ' class="' + cls.trim() + '">' + r.cells[c.ID].html + '</td>';
+                });
+                h += '</tr>';
+            });
+            scroll.innerHTML = h + '</tbody></table>';
+            scroll.scrollTop = scrollTop;
+        }
+
+        // Hides "if space" columns from right to left until the table fits.
+        function fit() {
+            hidden.clear();
+            wrap = false;
+            render();
+            const optional = (data.Columns || []).filter(c => c.Display === DISPLAY_IF_SPACE).reverse();
+            for (const c of optional) {
+                if (scroll.scrollWidth <= scroll.clientWidth + 1) break;
+                hidden.add(c.ID);
+                render();
+            }
+            if (scroll.scrollWidth > scroll.clientWidth + 1) {
+                wrap = true;
+                render();
+            }
+            renderDetail();
+        }
+
+        function renderDetail() {
+            if (detailKey === null) return;
+            const row = shown.find(r => r.key === detailKey);
+            if (!row || data.Error) {
+                closeDetail();
+                return;
+            }
+            let h = '';
+            data.Columns.filter(c => c.Display !== DISPLAY_NEVER).forEach(c => {
+                const x = row.cells[c.ID];
+                h += '<dt>' + esc(c.Caption || c.ID) + '</dt><dd>' + (x.detail || x.html) +
+                    (x.error ? '<span class="tabvi-reason">' + esc(x.error) + '</span>' : '') + '</dd>';
+            });
+            detail.querySelector('dl').innerHTML = h;
+            detail.classList.add('open');
+        }
+
+        function closeDetail() {
+            detailKey = null;
+            detail.classList.remove('open');
+        }
+
+        // ------------------------------------------------------------- events
+
+        root.addEventListener('click', e => {
+            if (e.target.closest('.tabvi-close')) {
+                closeDetail();
+                return;
+            }
+            if (e.target.closest('.tabvi-reset')) {
+                sort = null;
+                saveSort();
+                fit();
+                return;
+            }
+            const th = e.target.closest('th.tabvi-sortable');
+            if (th) {
+                const id = th.dataset.col;
+                const order = currentSort().map(s => ({ ...s }));
+                if (order.length && order[0].col === id) {
+                    order[0].desc = !order[0].desc;
+                    sort = order;
+                } else {
+                    sort = [{ col: id, desc: false }].concat(order.filter(s => s.col !== id));
+                }
+                if (JSON.stringify(sort) === JSON.stringify(defaultSort())) sort = null;
+                saveSort();
+                fit();
+                return;
+            }
+            const td = e.target.closest('td');
+            if (!td || td.classList.contains('tabvi-groupcell')) return;
+            const row = shown[Number(td.parentElement.dataset.i)];
+            if (row) {
+                detailKey = row.key;
+                renderDetail();
+            }
+        });
+
+        window.handleMessage = function (message) {
+            try {
+                const parsed = typeof message === 'string' ? JSON.parse(message) : message;
+                if (parsed && parsed.Type === 'Render' && parsed.Data) {
+                    const base = JSON.stringify(defaultSort());
+                    data = parsed.Data;
+                    if (JSON.stringify(defaultSort()) !== base) loadSort();
+                    fit();
+                }
+            } catch (error) {
+                // Ignore malformed visualization messages.
+            }
+        };
+
+        loadSort();
+        new ResizeObserver(fit).observe(root);
+        window.addEventListener('load', () => {
+            if (typeof requestAction === 'function') requestAction('Refresh', 0);
+        });
+    })();
+</script>
+</body>
+</html>

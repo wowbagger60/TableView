@@ -1,0 +1,16 @@
+{
+  "id": "{D89796DF-CC8B-4361-B279-390413A90E0C}",
+  "name": "TableView",
+  "type": 3,
+  "vendor": "Cassanis Automation",
+  "url": "https://github.com/wowbagger60/TableView/blob/main/TableView/README.md",
+  "aliases": [
+    "Table View",
+    "Tabellenansicht",
+    "Vue tableau"
+  ],
+  "parentRequirements": [],
+  "childRequirements": [],
+  "implemented": [],
+  "prefix": "TABVI"
+}

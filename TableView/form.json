@@ -1,0 +1,331 @@
+{
+    "elements": [
+        {
+            "type": "List",
+            "name": "Columns",
+            "caption": "Columns",
+            "rowCount": 8,
+            "add": true,
+            "delete": true,
+            "changeOrder": true,
+            "onAdd": "$c = []; foreach ($Columns as $row) { $c[] = ['ID' => (string) $row['ID'], 'Field' => (string) $row['Field']]; } IPS_RequestAction($id, 'UpdateColumnOptions', json_encode($c));",
+            "onEdit": "$c = []; foreach ($Columns as $row) { $c[] = ['ID' => (string) $row['ID'], 'Field' => (string) $row['Field']]; } IPS_RequestAction($id, 'UpdateColumnOptions', json_encode($c));",
+            "onDelete": "$c = []; foreach ($Columns as $row) { $c[] = ['ID' => (string) $row['ID'], 'Field' => (string) $row['Field']]; } IPS_RequestAction($id, 'UpdateColumnOptions', json_encode($c));",
+            "columns": [
+                {
+                    "caption": "ID",
+                    "name": "ID",
+                    "width": "120px",
+                    "add": "",
+                    "edit": {
+                        "type": "ValidationTextBox"
+                    }
+                },
+                {
+                    "caption": "Field",
+                    "name": "Field",
+                    "width": "120px",
+                    "add": "",
+                    "edit": {
+                        "type": "ValidationTextBox"
+                    }
+                },
+                {
+                    "caption": "Caption",
+                    "name": "Caption",
+                    "width": "auto",
+                    "add": "",
+                    "edit": {
+                        "type": "ValidationTextBox"
+                    }
+                },
+                {
+                    "caption": "Type",
+                    "name": "Type",
+                    "width": "100px",
+                    "add": "String",
+                    "edit": {
+                        "type": "Select",
+                        "options": [
+                            {
+                                "caption": "String",
+                                "value": "String"
+                            },
+                            {
+                                "caption": "Integer",
+                                "value": "Integer"
+                            },
+                            {
+                                "caption": "Float",
+                                "value": "Float"
+                            },
+                            {
+                                "caption": "Bool",
+                                "value": "Bool"
+                            },
+                            {
+                                "caption": "Badge",
+                                "value": "Badge"
+                            }
+                        ]
+                    }
+                },
+                {
+                    "caption": "Key",
+                    "name": "Key",
+                    "width": "60px",
+                    "add": false,
+                    "edit": {
+                        "type": "CheckBox"
+                    }
+                },
+                {
+                    "caption": "Display",
+                    "name": "Display",
+                    "width": "120px",
+                    "add": 0,
+                    "edit": {
+                        "type": "Select",
+                        "options": [
+                            {
+                                "caption": "Always",
+                                "value": 0
+                            },
+                            {
+                                "caption": "If space",
+                                "value": 1
+                            },
+                            {
+                                "caption": "Never",
+                                "value": 2
+                            }
+                        ]
+                    }
+                },
+                {
+                    "caption": "Prefix",
+                    "name": "Prefix",
+                    "width": "80px",
+                    "add": "",
+                    "edit": {
+                        "type": "ValidationTextBox"
+                    }
+                },
+                {
+                    "caption": "Postfix",
+                    "name": "Postfix",
+                    "width": "80px",
+                    "add": "",
+                    "edit": {
+                        "type": "ValidationTextBox"
+                    }
+                },
+                {
+                    "caption": "Decimals",
+                    "name": "Decimals",
+                    "width": "90px",
+                    "add": 1,
+                    "edit": {
+                        "type": "NumberSpinner",
+                        "minimum": 0,
+                        "maximum": 10
+                    }
+                },
+                {
+                    "caption": "Sortable",
+                    "name": "Sortable",
+                    "width": "80px",
+                    "add": true,
+                    "edit": {
+                        "type": "CheckBox"
+                    }
+                },
+                {
+                    "caption": "Group",
+                    "name": "Group",
+                    "width": "80px",
+                    "add": false,
+                    "edit": {
+                        "type": "CheckBox"
+                    }
+                },
+                {
+                    "caption": "Vertical",
+                    "name": "VAlign",
+                    "width": "100px",
+                    "add": 0,
+                    "edit": {
+                        "type": "Select",
+                        "options": [
+                            {
+                                "caption": "Center",
+                                "value": 0
+                            },
+                            {
+                                "caption": "Top",
+                                "value": 1
+                            }
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "type": "Label",
+            "caption": "ID: name of the column in substitutes and sorting (empty = field). Field: name of the value in the row data. Exactly one column is the key. Badge shows a coloured dot: the value or its substitute must be a colour code like #43A047. Group merges equal values in consecutive rows."
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Substitutes",
+            "items": [
+                {
+                    "type": "List",
+                    "name": "Substitutes",
+                    "caption": "Substitutes",
+                    "rowCount": 8,
+                    "add": true,
+                    "delete": true,
+                    "changeOrder": true,
+                    "columns": [
+                        {
+                            "caption": "Column",
+                            "name": "Column",
+                            "width": "160px",
+                            "add": "",
+                            "edit": {
+                                "type": "Select",
+                                "options": []
+                            }
+                        },
+                        {
+                            "caption": "Value",
+                            "name": "Source",
+                            "width": "160px",
+                            "add": "",
+                            "edit": {
+                                "type": "ValidationTextBox"
+                            }
+                        },
+                        {
+                            "caption": "Substitute",
+                            "name": "Substitute",
+                            "width": "auto",
+                            "add": "",
+                            "edit": {
+                                "type": "ValidationTextBox"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "type": "Label",
+                    "caption": "Bool values are written as true and false. If a column has substitutes, every value needs one: other values are shown as #value? in the tile."
+                }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Default sorting",
+            "items": [
+                {
+                    "type": "List",
+                    "name": "Sorting",
+                    "caption": "Sort by (first entry first)",
+                    "rowCount": 5,
+                    "add": true,
+                    "delete": true,
+                    "changeOrder": true,
+                    "columns": [
+                        {
+                            "caption": "Column",
+                            "name": "Column",
+                            "width": "200px",
+                            "add": "",
+                            "edit": {
+                                "type": "Select",
+                                "options": []
+                            }
+                        },
+                        {
+                            "caption": "Direction",
+                            "name": "Direction",
+                            "width": "auto",
+                            "add": 0,
+                            "edit": {
+                                "type": "Select",
+                                "options": [
+                                    {
+                                        "caption": "Ascending",
+                                        "value": 0
+                                    },
+                                    {
+                                        "caption": "Descending",
+                                        "value": 1
+                                    }
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "type": "Label",
+                    "caption": "Sorting uses the original values, not the substitutes. A click on a column header in the tile sorts by that column first; the button next to the arrow restores the default sorting."
+                }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Display",
+            "items": [
+                {
+                    "type": "Select",
+                    "name": "Borders",
+                    "caption": "Lines",
+                    "options": [
+                        {
+                            "caption": "None",
+                            "value": 0
+                        },
+                        {
+                            "caption": "Between rows",
+                            "value": 1
+                        },
+                        {
+                            "caption": "Grid",
+                            "value": 2
+                        }
+                    ]
+                },
+                {
+                    "type": "CheckBox",
+                    "name": "ShowHeader",
+                    "caption": "Show column headers"
+                },
+                {
+                    "type": "ValidationTextBox",
+                    "name": "EmptyText",
+                    "caption": "Text when the table is empty",
+                    "width": "400px"
+                }
+            ]
+        }
+    ],
+    "actions": [
+        {
+            "type": "Label",
+            "caption": "Script functions: TABVI_SetRows, TABVI_UpdateRow, TABVI_DeleteRow, TABVI_Clear, TABVI_GetRows. See the documentation."
+        }
+    ],
+    "status": [
+        {
+            "code": 102,
+            "icon": "active",
+            "caption": "Active"
+        },
+        {
+            "code": 201,
+            "icon": "error",
+            "caption": "Invalid configuration, see message log"
+        }
+    ]
+}

@@ -1,0 +1,217 @@
+# TableView
+
+Deutsch | [English](README.md)
+
+Modul für die IP-Symcon Kachel-Visualisierung von Ueli Schweizer / Cassanis Automation.
+Präfix: `TABVI`.
+
+TableView zeigt eine Tabelle in einer Kachel, zum Beispiel Netzwerkgeräte mit
+Status, IP und MAC, offene Fenster nach Raum oder Rollläden. Die Spalten werden
+in der Instanzkonfiguration definiert, die Zeilen von Scripts gefüllt.
+
+- Datentypen String, Integer, Float, Bool und Badge (farbiger Punkt)
+- Ersetzungen pro Spalte, z. B. `0` → «Online» oder `0` → `#E53935`
+- Gruppieren: gleiche Werte in aufeinanderfolgenden Zeilen werden verbunden
+- Standard-Sortierung über mehrere Spalten, Umsortieren per Klick
+- Spalten nur anzeigen, wenn Platz ist; Detailansicht mit allen Spalten
+- Fehlerhafte Werte werden in der Tabelle markiert
+
+## Inhaltsverzeichnis
+
+1. [Voraussetzungen](#1-voraussetzungen)
+2. [Installation und erster Test](#2-installation-und-erster-test)
+3. [Spalten](#3-spalten)
+4. [Ersetzungen und Badges](#4-ersetzungen-und-badges)
+5. [Sortierung](#5-sortierung)
+6. [Kachel](#6-kachel)
+7. [Fehlerhafte Werte](#7-fehlerhafte-werte)
+8. [PHP-API](#8-php-api)
+9. [Grenzen](#9-grenzen)
+10. [Unterstützung](#10-unterstützung)
+11. [Änderungen](#11-änderungen)
+
+## 1. Voraussetzungen
+
+- IP-Symcon ab Version 8.2.
+- TableView wird als normale Kachel angezeigt. Ab Version 9.1 kann es
+  zusätzlich im Vollbild-Modus angezeigt werden.
+
+## 2. Installation und erster Test
+
+1. Bibliothek über den Module Store oder das Module Control installieren und eine
+   TableView-Instanz anlegen. Sie hat bereits zwei Spalten: `id` (Schlüssel,
+   nicht angezeigt) und `name`.
+2. Instanz in der Visualisierung als Kachel anzeigen. Ohne Zeilen erscheint
+   «Keine Einträge».
+3. In einem Script Zeilen einfügen:
+
+```php
+$TableID = 12345; // ID der TableView-Instanz
+
+TABVI_UpdateRow($TableID, json_encode(['id' => 'nas', 'name' => 'NAS']));
+TABVI_UpdateRow($TableID, json_encode(['id' => 'router', 'name' => 'Router']));
+```
+
+4. Eine Zeile wieder entfernen:
+
+```php
+TABVI_DeleteRow($TableID, 'nas');
+```
+
+## 3. Spalten
+
+Jede Zeile der Liste «Spalten» ist eine Spalte der Tabelle, in der angezeigten
+Reihenfolge.
+
+| Einstellung | Bedeutung |
+|---|---|
+| ID | Name der Spalte in Ersetzungen und Sortierung. Leer = Feld. Nötig, wenn zwei Spalten dasselbe Feld zeigen. |
+| Feld | Name des Werts in den Zeilendaten |
+| Überschrift | Text im Spaltenkopf und in der Detailansicht |
+| Typ | String, Integer, Float, Bool oder Badge |
+| Schlüssel | Genau eine Spalte ist der Schlüssel (Typ String oder Integer). Er bestimmt, welche Zeile `UpdateRow` ändert. |
+| Anzeige | Immer, Wenn Platz oder Nie. Spalten mit «Nie» dienen z. B. als Sortierspalte. |
+| Präfix, Suffix | Text vor bzw. nach dem Wert, z. B. `h` oder `Mbit/s`. Nicht bei Bool und nicht bei ersetzten Werten. |
+| Nachkommastellen | Nur für Float |
+| Sortierbar | Ein Klick auf die Überschrift sortiert nach dieser Spalte |
+| Gruppieren | Gleiche Werte in aufeinanderfolgenden Zeilen werden zu einer Zelle verbunden |
+| Vertikal | Ausrichtung verbundener Zellen: Mitte oder Oben |
+
+Zahlen werden rechtsbündig und nach der Sprache des Browsers formatiert.
+Bool ohne Ersetzung erscheint als ✓ bzw. –.
+
+**Gruppieren** ist hierarchisch: Eine zweite gruppierte Spalte wird nur innerhalb
+einer Gruppe der ersten verbunden. Damit eine Gruppe zusammenhängt, gehört die
+Spalte an den Anfang der Sortierung. Wird nach einer anderen Spalte sortiert,
+erscheint derselbe Wert eben mehrmals.
+
+## 4. Ersetzungen und Badges
+
+Die Liste «Ersetzungen» ersetzt Werte einer Spalte: Spalte, Wert, Ersatzwert.
+Bool-Werte werden als `true` und `false` geschrieben.
+
+Hat eine Spalte Ersetzungen, braucht **jeder** Wert eine. Ein anderer Wert gilt
+als Fehler (siehe [Fehlerhafte Werte](#7-fehlerhafte-werte)).
+
+Eine **Badge**-Spalte zeigt nur einen farbigen Punkt. Der Wert ist ein Farbcode
+(`#43A047` oder `#4A4`), entweder direkt oder über eine Ersetzung:
+
+| Spalte | Wert | Ersatzwert |
+|---|---|---|
+| status | 0 | #E53935 |
+| status | 1 | #FDD835 |
+| status | 2 | #43A047 |
+
+Ohne Ersetzungen muss das Script den Farbcode selbst liefern. Wählen Sie Farben,
+die im hellen und im dunklen Theme gut sichtbar sind.
+
+Wer dasselbe Feld als Punkt und als Text zeigen will, legt zwei Spalten mit
+demselben Feld und verschiedenen IDs an, z. B. `dot` (Badge) und `state`
+(Integer mit Ersetzungen `0` → «Offen»).
+
+## 5. Sortierung
+
+Die Liste «Standard-Sortierung» bestimmt die Reihenfolge der Zeilen: zuerst nach
+dem ersten Eintrag, bei gleichen Werten nach dem zweiten usw. Die Einträge lassen
+sich verschieben.
+
+Sortiert wird immer nach dem **Originalwert**, nicht nach dem Ersatzwert. Eine
+Badge-Spalte mit den Werten 0 = Fehler, 1 = Warnung, 2 = OK zeigt aufsteigend
+sortiert die Probleme zuerst. Mit Texten wie `OFFLINE` und `ONLINE` entscheidet
+das Alphabet. Leere Werte stehen immer am Ende.
+
+Texte werden alphabetisch sortiert. IP-Adressen sortieren richtig, wenn die
+Teile dreistellig sind, z. B. `192.168.001.010`.
+
+## 6. Kachel
+
+- **Umsortieren:** Ein Klick auf eine sortierbare Überschrift setzt diese
+  Spalte an die erste Stelle der Sortierung, ein zweiter Klick kehrt die
+  Richtung um. Die übrigen Sortierbegriffe bleiben in ihrer Reihenfolge. Der
+  Button ↺ neben dem Pfeil stellt die Standard-Sortierung wieder her. Die
+  gewählte Sortierung wird pro Gerät im Browser gespeichert und verworfen,
+  sobald die Standard-Sortierung in der Konfiguration geändert wird.
+- **Schmale Kachel:** Spalten mit «Wenn Platz» werden von rechts nach links
+  ausgeblendet, bis die Tabelle passt. Passt sie dann immer noch nicht, brechen
+  Textspalten um. Zuletzt scrollt die Tabelle waagrecht.
+- **Detailansicht:** Ein Klick auf eine Zeile zeigt alle Spalten ausser denen
+  mit «Nie», auch die ausgeblendeten. Ein Klick auf eine verbundene Zelle bewirkt
+  nichts.
+- **Darstellung:** Linien (keine, zwischen Zeilen, Gitter),
+  Spaltenüberschriften ein/aus, Text bei leerer Tabelle. Zwischen Gruppen wird
+  immer eine Linie gezogen.
+
+## 7. Fehlerhafte Werte
+
+Ein Wert, der nicht passt, wird in der Tabelle markiert, ähnlich wie in einer
+Tabellenkalkulation:
+
+| Fall | Anzeige |
+|---|---|
+| Wert ohne Ersetzung in einer Spalte mit Ersetzungen | `#2?` (der Rohwert zwischen `#` und `?`) |
+| Wert passt nicht zum Typ, z. B. `"n/a"` in einer Float-Spalte | `#n/a?` |
+| Badge ohne gültigen Farbcode | gestrichelter Kreis mit `?` |
+
+Die Detailansicht nennt den Grund. Fehlende oder leere Werte sind kein Fehler,
+die Zelle bleibt leer.
+
+Eine ungültige Konfiguration (keine oder mehrere Schlüsselspalten, doppelte
+Spalten-IDs, unbekannte Spalten in Ersetzungen oder Sortierung) setzt die Instanz
+in einen Fehlerstatus. Die Gründe stehen in den Meldungen, die Kachel zeigt einen
+Hinweis.
+
+## 8. PHP-API
+
+Alle Funktionen erwarten bzw. liefern Zeilen als JSON-Objekte. Ein Wert ist ein
+Text, eine Zahl, ein Bool oder ein Objekt mit Schriftfarbe:
+`{"value": 100, "color": "#FB8C00"}`.
+
+| Funktion | Wirkung |
+|---|---|
+| `TABVI_SetRows(int $InstanceID, string $Rows): bool` | Ersetzt alle Zeilen. `$Rows` ist ein JSON-Array von Objekten. |
+| `TABVI_UpdateRow(int $InstanceID, string $Row): bool` | Fügt eine Zeile ein oder ändert eine bestehende mit demselben Schlüssel. Nur die mitgegebenen Felder ändern sich; ein Feld mit `null` wird entfernt. |
+| `TABVI_DeleteRow(int $InstanceID, string $Key): bool` | Entfernt die Zeile mit diesem Schlüssel. `false`, wenn es keine gibt. |
+| `TABVI_Clear(int $InstanceID): void` | Entfernt alle Zeilen |
+| `TABVI_GetRows(int $InstanceID): array` | Liefert alle Zeilen |
+
+Schlüssel werden als Text verglichen: `5` und `"5"` sind dieselbe Zeile.
+Felder ohne Spalte werden gespeichert, aber nicht angezeigt. Die Zeilen bleiben
+bei einem Neustart erhalten.
+
+Beispiel offene Fenster:
+
+```php
+$TableID = 12345;
+
+// Fenster geöffnet
+TABVI_UpdateRow($TableID, json_encode([
+    'id'      => 'wz.ost',
+    'ord'     => 1,
+    'raum'    => 'Wohnzimmer',
+    'fenster' => 'Fenster Ost',
+    'zustand' => 0
+]));
+
+// Fenster gekippt: nur der Zustand ändert sich
+TABVI_UpdateRow($TableID, json_encode(['id' => 'wz.ost', 'zustand' => 1]));
+
+// Fenster geschlossen
+TABVI_DeleteRow($TableID, 'wz.ost');
+```
+
+## 9. Grenzen
+
+- Gedacht für bis zu etwa 50 Zeilen. Jede Änderung schickt die ganze Tabelle an
+  die Kachel.
+- Keine Suche, kein Filter, keine Navigation zu Objekten.
+
+## 10. Unterstützung
+
+Dieses Modul ist kostenlos. Schenkungen als Unterstützung für den Autor werden
+gerne angenommen: PayPal an ueli.schweizer@cassanis.fr
+
+## 11. Änderungen
+
+### 1.0 Build 1
+
+- Erste Version.
