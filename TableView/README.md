@@ -211,6 +211,12 @@ accepted: PayPal to ueli.schweizer@cassanis.fr
 
 ## 11. Changes
 
+### 1.0 Build 4
+
+- Build 3 reverted: the tile again keeps exactly the margins Symcon sets.
+- "Close" in the detail view sits at the bottom right, out of the way of the
+  maximize button. Without a title, consider turning maximize off.
+
 ### 1.0 Build 3
 
 - The tile always keeps the title area free at the top, also when the title is

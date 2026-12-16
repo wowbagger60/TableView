@@ -221,6 +221,14 @@ gerne angenommen: PayPal an ueli.schweizer@cassanis.fr
 
 ## 11. Änderungen
 
+### 1.0 Build 4
+
+- Build 3 zurückgenommen: Die Kachel hält wieder genau die Ränder ein, die
+  Symcon vorgibt.
+- «Schliessen» in der Detailansicht steht unten rechts und kommt so der
+  Maximieren-Schaltfläche nicht in die Quere. Ohne Titel empfiehlt es sich,
+  das Maximieren auszuschalten.
+
 ### 1.0 Build 3
 
 - Die Kachel hält oben immer den Platz des Titels frei, auch bei ausgeblendetem
