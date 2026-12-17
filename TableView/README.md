@@ -69,13 +69,17 @@ Each entry of the "Columns" list is a table column, in display order.
 | Type | String, Integer, Float, Bool or Badge |
 | Key | Exactly one column is the key (type String or Integer). It decides which row `SetRow` changes. |
 | Display | Always, If space or Never. Columns with "Never" serve e.g. as sort column. |
-| Prefix, Postfix | Text before or after the value, e.g. `h` or `Mbit/s`. Not for Bool and not for substituted values. |
+| Prefix, Postfix | Text before or after the value, e.g. `h` or `Mbit/s`. String, Integer and Float only, not for substituted values. |
+| Format | Integer only: number, date, time or date and time. For the last three the value is a Unix timestamp in seconds (e.g. `time()`). Sorting uses the timestamp. |
 | Decimals | Float only |
 | Sortable | A click on the header sorts by this column |
 | Group | Equal values in consecutive rows are merged into one cell |
 | Vertical | Alignment of merged cells: center or top |
 
-Numbers are right-aligned and formatted in the browser's language. Bool without
+The edit dialog shows only the settings that fit the type. In the list, the
+column "Details" sums up prefix, postfix, format and decimals.
+
+Numbers, dates and times are right-aligned and formatted in the browser's language. Bool without
 substitutes is shown as ✓ or –.
 
 **Grouping** is hierarchical: a second grouped column is only merged within a
@@ -210,6 +214,16 @@ This module is free of charge. Donations to support the author are gratefully
 accepted: PayPal to ueli.schweizer@cassanis.fr
 
 ## 11. Changes
+
+### 1.0 Build 5
+
+- Fixed: clicking a row always showed the details of the top row.
+- Integer columns have a format: number, date, time or date and time. The value
+  is a Unix timestamp, so the column sorts correctly.
+- Configuration: the edit dialog of a column shows only the settings that fit
+  the type. The list sums them up in the column "Details".
+- The note on the script functions now sits below the settings instead of in
+  the action area.
 
 ### 1.0 Build 4
 

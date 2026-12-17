@@ -102,6 +102,8 @@
     (function () {
         const COLOR = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
         const DISPLAY_IF_SPACE = 1, DISPLAY_NEVER = 2;
+        const DATE = { day: '2-digit', month: '2-digit', year: 'numeric' }, TIME = { hour: '2-digit', minute: '2-digit' };
+        const DATE_FORMATS = { Date: DATE, Time: TIME, DateTime: { ...DATE, ...TIME } };
 
         const t = s => (typeof translate === 'function' ? translate(s) : s);
         const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -222,7 +224,10 @@
             if (sub !== undefined) {
                 html = esc(sub);
             } else {
-                if (col.Type === 'Float' || col.Type === 'Integer') {
+                if (col.Type === 'Integer' && DATE_FORMATS[col.Format]) {
+                    // Unix timestamp in seconds, shown in the language of the browser
+                    html = esc(new Intl.DateTimeFormat(undefined, DATE_FORMATS[col.Format]).format(new Date(value * 1000)));
+                } else if (col.Type === 'Float' || col.Type === 'Integer') {
                     const d = col.Type === 'Float' ? col.Decimals : 0;
                     html = esc(new Intl.NumberFormat(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }).format(value));
                 } else if (col.Type === 'Bool') {

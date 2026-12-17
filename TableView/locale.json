@@ -68,7 +68,14 @@
             "Substitute %d: a Bool column only has the values true and false": "Ersetzung %d: Eine Bool-Spalte hat nur die Werte true und false",
             "Substitute %d: true and false only occur in Bool columns": "Ersetzung %d: true und false gibt es nur in Bool-Spalten",
             "No row has a value for the column(s) %s": "Keine Zeile hat einen Wert für die Spalte(n) %s",
-            "Invalid configuration, see message log": "Ungültige Konfiguration, siehe Meldungen"
+            "Invalid configuration, see message log": "Ungültige Konfiguration, siehe Meldungen",
+            "Details": "Details",
+            "Format": "Format",
+            "Number": "Zahl",
+            "Date": "Datum",
+            "Time": "Zeit",
+            "Date and time": "Datum und Zeit",
+            "%d decimals": "%d Nachkommastellen"
         },
         "fr": {
             "__language": "fr",
@@ -138,7 +145,14 @@
             "Substitute %d: a Bool column only has the values true and false": "Substitution %d : une colonne Bool n'a que les valeurs true et false",
             "Substitute %d: true and false only occur in Bool columns": "Substitution %d : true et false n'existent que dans les colonnes Bool",
             "No row has a value for the column(s) %s": "Aucune ligne n'a de valeur pour la ou les colonnes %s",
-            "Invalid configuration, see message log": "Configuration invalide, voir le journal des messages"
+            "Invalid configuration, see message log": "Configuration invalide, voir le journal des messages",
+            "Details": "Détails",
+            "Format": "Format",
+            "Number": "Nombre",
+            "Date": "Date",
+            "Time": "Heure",
+            "Date and time": "Date et heure",
+            "%d decimals": "%d décimales"
         }
     }
 }

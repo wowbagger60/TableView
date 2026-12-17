@@ -24,7 +24,7 @@
                 {
                     "caption": "Caption",
                     "name": "Caption",
-                    "width": "auto",
+                    "width": "160px",
                     "add": "",
                     "edit": {
                         "type": "ValidationTextBox"
@@ -94,13 +94,25 @@
                     }
                 },
                 {
+                    "caption": "Details",
+                    "name": "Details",
+                    "width": "auto",
+                    "add": "",
+                    "edit": {
+                        "type": "ValidationTextBox",
+                        "enabled": false,
+                        "visible": false
+                    }
+                },
+                {
                     "caption": "Prefix",
                     "name": "Prefix",
                     "width": "80px",
                     "add": "",
                     "edit": {
                         "type": "ValidationTextBox"
-                    }
+                    },
+                    "visible": false
                 },
                 {
                     "caption": "Postfix",
@@ -109,6 +121,35 @@
                     "add": "",
                     "edit": {
                         "type": "ValidationTextBox"
+                    },
+                    "visible": false
+                },
+                {
+                    "caption": "Format",
+                    "name": "Format",
+                    "width": "100px",
+                    "add": "Number",
+                    "visible": false,
+                    "edit": {
+                        "type": "Select",
+                        "options": [
+                            {
+                                "caption": "Number",
+                                "value": "Number"
+                            },
+                            {
+                                "caption": "Date",
+                                "value": "Date"
+                            },
+                            {
+                                "caption": "Time",
+                                "value": "Time"
+                            },
+                            {
+                                "caption": "Date and time",
+                                "value": "DateTime"
+                            }
+                        ]
                     }
                 },
                 {
@@ -120,7 +161,8 @@
                         "type": "NumberSpinner",
                         "minimum": 0,
                         "maximum": 10
-                    }
+                    },
+                    "visible": false
                 },
                 {
                     "caption": "Sortable",
@@ -299,14 +341,13 @@
                     "width": "400px"
                 }
             ]
-        }
-    ],
-    "actions": [
+        },
         {
             "type": "Label",
             "caption": "Script functions: TABVI_SetRows, TABVI_SetRow, TABVI_DeleteRow, TABVI_Clear, TABVI_GetRows. See the documentation."
         }
     ],
+    "actions": [],
     "status": [
         {
             "code": 102,

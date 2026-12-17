@@ -12,13 +12,15 @@ function IPS_SemaphoreEnter(string $name, int $timeout): bool {
     return true;
 }
 function IPS_SemaphoreLeave(string $name): void { unset($GLOBALS['locks'][$name]); }
+function IPS_SetProperty(int $id, string $name, mixed $value): bool { $GLOBALS['instances'][$id]->properties[$name] = $value; return true; }
+function IPS_ApplyChanges(int $id): bool { $GLOBALS['instances'][$id]->applies++; $GLOBALS['instances'][$id]->ApplyChanges(); return true; }
 
 class IPSModuleStrict {
     public int $InstanceID;
     public array $properties = [], $attributes = [], $buffers = [], $log = [], $formFields = [];
-    public int $visualization = 0, $status = 0, $renders = 0;
+    public int $visualization = 0, $status = 0, $renders = 0, $applies = 0;
     public string $renderData = '';
-    public function __construct(int $id) { $this->InstanceID = $id; }
+    public function __construct(int $id) { $this->InstanceID = $id; $GLOBALS['instances'][$id] = $this; }
     public function Create(): void {}
     public function ApplyChanges(): void {}
     protected function RegisterPropertyString(string $id, string $value): void { $this->properties[$id] ??= $value; }
@@ -88,6 +90,7 @@ check($m->status === 102 && $m->visualization === 2, 'window configuration is va
 $data = render($m);
 check(array_column($data['Columns'], 'ID') === ['id', 'room', 'dot', 'stateText', 'since'], 'columns in order');
 check(!array_key_exists('Field', $data['Columns'][0]), 'no separate field any more');
+check(array_column($data['Columns'], 'Key') === [true, false, false, false, false], 'key flag reaches the tile');
 check($data['Columns'][1]['Top'] === true && $data['Columns'][1]['Group'] === true, 'grouping and vertical alignment passed');
 check($data['Substitutes'] === ['dot' => ['0' => '#FB8C00'], 'stateText' => ['0' => 'Open']], 'substitutes per column ID');
 check($data['Sorting'] === [['Column' => 'room', 'Descending' => false], ['Column' => 'since', 'Descending' => true]], 'default sorting in order');
@@ -209,6 +212,35 @@ check($options === ['id', 'room', 'dot', 'stateText', 'since'], 'column options 
 check($find($form['elements'], 'Sorting')['columns'][0]['add'] === 'id', 'first column is the default for sorting');
 $m->RequestAction('UpdateColumnOptions', json_encode([['ID' => ''], ['ID' => 'y'], ['ID' => 'x'], ['ID' => 'y']]));
 check(array_column(json_decode($m->formFields['Sorting']['columns'], true)[0]['edit']['options'], 'value') === ['y', 'x'], 'unsaved columns update the options');
+
+// Type dependent settings: details in the list, dialog shows only what applies.
+$d = instance(40, ['Columns' => [
+    column('id', 'String', ['Key' => true, 'Prefix' => 'Nr. ']),
+    column('t', 'Integer', ['Format' => 'DateTime']),
+    column('f', 'Float', ['Decimals' => 2, 'Postfix' => 'h']),
+    column('b', 'Bool', ['Decimals' => 3, 'Prefix' => 'x']),
+    column('old', 'Integer')
+]]);
+$stored = json_decode($d->properties['Columns'], true);
+check(array_column($stored, 'Details') === ['Nr. …', 'Date and time', '2 decimals · … h', '', ''], 'details summarize only the settings that apply');
+check($stored[4]['Format'] === 'Number' && $d->applies === 1 && $d->status === 102, 'missing settings are added once, then applied again');
+check(array_column(render($d)['Columns'], 'Format') === ['Number', 'DateTime', 'Number', 'Number', 'Number'], 'format reaches the tile, only for Integer');
+$d->ApplyChanges();
+check($d->applies === 1, 'complete columns are not stored again');
+$dform = json_decode($d->GetConfigurationForm(), true);
+$list = $find($dform['elements'], 'Columns');
+check(array_column(array_filter($list['columns'], fn($c) => ($c['visible'] ?? true) === false), 'name') === ['Prefix', 'Postfix', 'Format', 'Decimals'], 'type dependent columns hidden in the list');
+$dialog = function (string $code, $row) { $Columns = $row; return eval($code); };
+$visible = fn(array $e) => array_column(array_map(fn($x) => ['n' => $x['name'], 'v' => $x['visible'] ?? true], $e), 'v', 'n');
+$e = $dialog($list['form'], ['Type' => 'Integer']);
+check(!in_array('Details', array_column($e, 'name'), true) && $visible($e)['Format'] && !$visible($e)['Decimals'] && $visible($e)['Prefix'], 'Integer dialog: format, no decimals');
+$e = $dialog($list['form'], new ArrayObject(['Type' => 'Badge']));
+check(!$visible($e)['Format'] && !$visible($e)['Decimals'] && !$visible($e)['Prefix'], 'Badge dialog: no number settings');
+$type = array_values(array_filter($e, fn($x) => $x['name'] === 'Type'))[0];
+check($type['onChange'] === "IPS_RequestAction(\$id, 'Dialog', \$Type);", 'type change reported to the module');
+$d->RequestAction('Dialog', 'Float');
+check($d->formFields['Decimals']['visible'] === true && $d->formFields['Format']['visible'] === false, 'type change in the open dialog');
+check($dform['actions'] === [] && str_starts_with(end($dform['elements'])['caption'], 'Script functions'), 'script functions not in the action area');
 
 // Every caption in form.json is translated.
 $locale = json_decode(file_get_contents(__DIR__ . '/../TableView/locale.json'), true)['translations'];

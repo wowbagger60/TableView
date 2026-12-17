@@ -6,6 +6,7 @@ class TableView extends IPSModuleStrict
 {
     private const TYPES = ['String', 'Integer', 'Float', 'Bool', 'Badge'];
     private const KEY_TYPES = ['String', 'Integer'];
+    private const FORMATS = ['Number', 'Date', 'Time', 'DateTime'];
 
     private const DISPLAY_ALWAYS = 0;
     private const DISPLAY_IF_SPACE = 1;
@@ -43,6 +44,16 @@ class TableView extends IPSModuleStrict
     {
         parent::ApplyChanges();
 
+        // Every column gets its summary for the list and the settings added in
+        // later builds. Stored, then applied once more.
+        $columns = $this->ReadList('Columns');
+        $completed = array_map(fn(array $column): array => $this->CompleteColumn($column), $columns);
+        if ($completed !== $columns) {
+            IPS_SetProperty($this->InstanceID, 'Columns', json_encode($completed, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            IPS_ApplyChanges($this->InstanceID);
+            return;
+        }
+
         $this->ConfigureVisualization();
 
         $problems = [];
@@ -66,6 +77,12 @@ class TableView extends IPSModuleStrict
                 $this->UpdateColumnOptions((string) $Value);
                 break;
 
+            case 'Dialog':
+                foreach ($this->DialogVisibility((string) $Value) as $name => $visible) {
+                    $this->UpdateFormField($name, 'visible', $visible);
+                }
+                break;
+
             default:
                 throw new InvalidArgumentException('Invalid Ident');
         }
@@ -75,6 +92,12 @@ class TableView extends IPSModuleStrict
     {
         $form = json_decode((string) file_get_contents(__DIR__ . '/form.json'), true, 512, JSON_THROW_ON_ERROR);
         $form['elements'] = $this->ApplyColumnOptions($form['elements'], $this->ColumnIDs($this->ReadList('Columns')));
+        foreach ($form['elements'] as &$element) {
+            if (($element['name'] ?? '') === 'Columns') {
+                $element['form'] = $this->DialogCode($element['columns']);
+            }
+        }
+        unset($element);
 
         return json_encode($form, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
@@ -354,7 +377,8 @@ class TableView extends IPSModuleStrict
                 $Problems[] = sprintf($this->Translate('Column %d: invalid type'), $row);
                 continue;
             }
-            if ((bool) ($entry['Key'] ?? false)) {
+            $isKey = (bool) ($entry['Key'] ?? false);
+            if ($isKey) {
                 $keys++;
                 $keyField = $id;
                 if (!in_array($type, self::KEY_TYPES, true)) {
@@ -366,10 +390,12 @@ class TableView extends IPSModuleStrict
                 'ID'       => $id,
                 'Caption'  => (string) ($entry['Caption'] ?? ''),
                 'Type'     => $type,
+                'Key'      => $isKey,
                 'Display'  => max(self::DISPLAY_ALWAYS, min(self::DISPLAY_NEVER, (int) ($entry['Display'] ?? 0))),
                 'Prefix'   => (string) ($entry['Prefix'] ?? ''),
                 'Postfix'  => (string) ($entry['Postfix'] ?? ''),
                 'Decimals' => max(0, min(10, (int) ($entry['Decimals'] ?? 0))),
+                'Format'   => $type === 'Integer' && in_array($entry['Format'] ?? '', self::FORMATS, true) ? $entry['Format'] : 'Number',
                 'Sortable' => (bool) ($entry['Sortable'] ?? true),
                 'Group'    => (bool) ($entry['Group'] ?? false),
                 'Top'      => (int) ($entry['VAlign'] ?? 0) === 1
@@ -456,9 +482,37 @@ class TableView extends IPSModuleStrict
     {
         return [
             'ID' => $ID, 'Caption' => $Caption, 'Type' => $Type, 'Key' => $Key,
-            'Display' => $Display, 'Prefix' => '', 'Postfix' => '', 'Decimals' => 0,
-            'Sortable' => true, 'Group' => false, 'VAlign' => 0
+            'Display' => $Display, 'Prefix' => '', 'Postfix' => '', 'Format' => 'Number', 'Decimals' => 0,
+            'Sortable' => true, 'Group' => false, 'VAlign' => 0, 'Details' => ''
         ];
+    }
+
+    /** Column with the settings of later builds and its summary for the list. */
+    private function CompleteColumn(array $Column): array
+    {
+        $Column['Format'] = in_array($Column['Format'] ?? '', self::FORMATS, true) ? $Column['Format'] : 'Number';
+        $Column['Details'] = $this->Details($Column);
+        return $Column;
+    }
+
+    /** Short description of the type dependent settings for the column list. */
+    private function Details(array $Column): string
+    {
+        $type = (string) ($Column['Type'] ?? '');
+        $visible = $this->DialogVisibility($type);
+        $parts = [];
+        if ($visible['Format'] && ($Column['Format'] ?? 'Number') !== 'Number') {
+            $parts[] = $this->Translate(['Date' => 'Date', 'Time' => 'Time', 'DateTime' => 'Date and time'][$Column['Format']] ?? 'Number');
+        }
+        if ($visible['Decimals']) {
+            $parts[] = sprintf($this->Translate('%d decimals'), (int) ($Column['Decimals'] ?? 0));
+        }
+        $prefix = trim((string) ($Column['Prefix'] ?? ''));
+        $postfix = trim((string) ($Column['Postfix'] ?? ''));
+        if ($visible['Prefix'] && ($prefix !== '' || $postfix !== '')) {
+            $parts[] = trim($prefix . ' … ' . $postfix);
+        }
+        return implode(' · ', $parts);
     }
 
     // ------------------------------------------------------------------
@@ -535,6 +589,65 @@ class TableView extends IPSModuleStrict
                 $this->UpdateFormField($name, 'columns', json_encode($list['columns'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
             }
         }
+    }
+
+    /** Settings of the column dialog that apply to the type. */
+    private function DialogVisibility(string $Type): array
+    {
+        $affixes = in_array($Type, ['String', 'Integer', 'Float'], true);
+        return [
+            'Prefix'   => $affixes,
+            'Postfix'  => $affixes,
+            'Format'   => $Type === 'Integer',
+            'Decimals' => $Type === 'Float'
+        ];
+    }
+
+    /**
+     * PHP code for the list parameter "form": Symcon runs it when the edit
+     * dialog of a column opens, with the row in $Columns. It returns the edit
+     * elements (translated here) with the visibility that fits the type; a
+     * change of type follows via RequestAction 'Dialog'. Symcon only stores
+     * list columns that have their own edit element, so every column keeps
+     * one (Details a hidden one), although the dialog comes from "form".
+     */
+    private function DialogCode(array $Columns): string
+    {
+        $elements = [];
+        foreach ($Columns as $column) {
+            if (!isset($column['edit']) || $column['name'] === 'Details') {
+                continue;
+            }
+            $element = $column['edit'];
+            unset($element['visible']);
+            $element['name'] = $column['name'];
+            $element['caption'] = $this->Translate($column['caption']);
+            if (isset($element['options'])) {
+                foreach ($element['options'] as &$option) {
+                    $option['caption'] = $this->Translate($option['caption']);
+                }
+                unset($option);
+            }
+            $elements[] = $element;
+        }
+        $table = [];
+        foreach (self::TYPES as $type) {
+            $table[$type] = $this->DialogVisibility($type);
+        }
+
+        // Symcon passes the row in the variable named like the list; it is no
+        // plain array (see DataTable), an object without array access is cast.
+        return '$R = isset($Columns) ? $Columns : [];' . "\n"
+            . 'if (is_object($R) && !($R instanceof ArrayAccess)) { $R = (array)$R; }' . "\n"
+            . '$T = isset($R[\'Type\']) ? (string)$R[\'Type\'] : \'String\';' . "\n"
+            . '$Table = ' . var_export($table, true) . ';' . "\n"
+            . '$V = isset($Table[$T]) ? $Table[$T] : $Table[\'String\'];' . "\n"
+            . '$E = ' . var_export($elements, true) . ';' . "\n"
+            . 'foreach ($E as &$X) {' . "\n"
+            . '    if (isset($V[$X[\'name\']])) { $X[\'visible\'] = $V[$X[\'name\']]; }' . "\n"
+            . '    if ($X[\'name\'] === \'Type\') { $X[\'onChange\'] = "IPS_RequestAction(\\$id, \'Dialog\', \\$Type);"; }' . "\n"
+            . '}' . "\n"
+            . 'return $E;';
     }
 
     private function ColumnIDs(array $Columns): array

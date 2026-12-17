@@ -70,13 +70,19 @@ Reihenfolge.
 | Typ | String, Integer, Float, Bool oder Badge |
 | Schlüssel | Genau eine Spalte ist der Schlüssel (Typ String oder Integer). Er bestimmt, welche Zeile `SetRow` ändert. |
 | Anzeige | Immer, Wenn Platz oder Nie. Spalten mit «Nie» dienen z. B. als Sortierspalte. |
-| Präfix, Suffix | Text vor bzw. nach dem Wert, z. B. `h` oder `Mbit/s`. Nicht bei Bool und nicht bei ersetzten Werten. |
+| Präfix, Suffix | Text vor bzw. nach dem Wert, z. B. `h` oder `Mbit/s`. Nur bei String, Integer und Float, nicht bei ersetzten Werten. |
+| Format | Nur für Integer: Zahl, Datum, Zeit oder Datum und Zeit. Bei den drei letzten ist der Wert ein Unix-Zeitstempel in Sekunden (z. B. `time()`). Sortiert wird nach dem Zeitstempel. |
 | Nachkommastellen | Nur für Float |
 | Sortierbar | Ein Klick auf die Überschrift sortiert nach dieser Spalte |
 | Gruppieren | Gleiche Werte in aufeinanderfolgenden Zeilen werden zu einer Zelle verbunden |
 | Vertikal | Ausrichtung verbundener Zellen: Mitte oder Oben |
 
-Zahlen werden rechtsbündig und nach der Sprache des Browsers formatiert.
+Der Bearbeiten-Dialog zeigt nur die Einstellungen, die zum Typ passen. In der
+Liste fasst die Spalte «Details» Präfix, Suffix, Format und Nachkommastellen
+zusammen.
+
+Zahlen, Datum und Zeit werden rechtsbündig und nach der Sprache des Browsers
+formatiert.
 Bool ohne Ersetzung erscheint als ✓ bzw. –.
 
 **Gruppieren** ist hierarchisch: Eine zweite gruppierte Spalte wird nur innerhalb
@@ -220,6 +226,18 @@ Dieses Modul ist kostenlos. Schenkungen als Unterstützung für den Autor werden
 gerne angenommen: PayPal an ueli.schweizer@cassanis.fr
 
 ## 11. Änderungen
+
+### 1.0 Build 5
+
+- Fehler behoben: Ein Klick auf eine Zeile zeigte immer die Details der
+  obersten Zeile.
+- Integer-Spalten haben ein Format: Zahl, Datum, Zeit oder Datum und Zeit.
+  Der Wert ist ein Unix-Zeitstempel, so sortiert die Spalte richtig.
+- Konfiguration: Der Bearbeiten-Dialog einer Spalte zeigt nur die
+  Einstellungen, die zum Typ passen. Die Liste zeigt sie zusammengefasst in
+  der Spalte «Details».
+- Der Hinweis auf die Skriptfunktionen steht neu unter den Einstellungen statt
+  im Aktionsbereich.
 
 ### 1.0 Build 4
 
