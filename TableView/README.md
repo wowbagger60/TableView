@@ -215,6 +215,11 @@ accepted: PayPal to ueli.schweizer@cassanis.fr
 
 ## 11. Changes
 
+### 1.0 Build 6
+
+- The badge is larger (18 px) and has the same glow as in the NoticeBoard
+  module.
+
 ### 1.0 Build 5
 
 - Fixed: clicking a row always showed the details of the top row.

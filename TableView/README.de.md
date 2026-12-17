@@ -227,6 +227,11 @@ gerne angenommen: PayPal an ueli.schweizer@cassanis.fr
 
 ## 11. Änderungen
 
+### 1.0 Build 6
+
+- Der Badge ist grösser (18 px) und hat denselben Schein wie im Modul
+  NoticeBoard.
+
 ### 1.0 Build 5
 
 - Fehler behoben: Ein Klick auf eine Zeile zeigte immer die Details der
