@@ -226,7 +226,8 @@ TABVI_BindVariable($TableID, $Key, $Column, $VariableID, $ChangedColumn);
 - `$Key`: key of the row, as text. A missing row is created.
 - `$Column`: column that gets the value of the variable.
 - `$ChangedColumn`: column that gets the time of the last change (Unix
-  timestamp, fits an Integer column with format "Date and time"), or `''`.
+  timestamp, fits an Integer column with format "Date and time"), or `''`. If
+  the variable was never changed since it was created, the cell stays empty.
 
 The value is taken as it is; substitutes turn it into texts like "Open". A
 binding ends with its row (`TABVI_DeleteRow`, `TABVI_SetRows` without the row,
@@ -287,10 +288,13 @@ updated by then.
 | `$_IPS` | Content |
 |---|---|
 | `INSTANCE` | ID of the TableView instance |
-| `CHANGES` | JSON list of the changed values: `key`, `column`, `old`, `new` |
+| `CHANGES` | JSON list of the changed values: `key`, `column`, `old`, `new` and `row` |
 
-For a new row `old` is `null`, for a removed row `new`. Values come without
-font colour; if only the colour changes, the value is still listed.
+`row` is the whole row after the change, including the columns that are not
+shown. So the script has all values at hand without `TABVI_GetRows`. For a new
+row `old` is `null`, for a removed row `new`; `row` is then the row before it was
+removed. Values come without font colour; if only the colour changes, the value
+is still listed.
 
 The script may write to the table itself. These changes do not run it again,
 nor do changes other scripts make at exactly that time. The module waits until
@@ -303,7 +307,7 @@ Example: counting switch-ons.
 $TableID = (int) $_IPS['INSTANCE'];
 foreach (json_decode($_IPS['CHANGES'], true) as $change) {
     if ($change['column'] === 'status' && $change['old'] === false && $change['new'] === true) {
-        $row = array_values(array_filter(TABVI_GetRows($TableID), fn($r) => (string) $r['id'] === $change['key']))[0];
+        $row = $change['row'];
         TABVI_SetRow($TableID, ['id' => $row['id'], 'count' => ($row['count'] ?? 0) + 1]);
     }
 }
@@ -320,6 +324,12 @@ This module is free of charge. Donations to support the author are gratefully
 accepted: PayPal to ueli.schweizer@cassanis.fr
 
 ## 14. Changes
+
+### 1.0 Build 8
+
+- Bound variable never changed since it was created: the column for the time
+  of change stays empty instead of 01.01.1970.
+- Script on change: every entry in `CHANGES` contains the whole row in `row`.
 
 ### 1.0 Build 7
 

@@ -398,7 +398,10 @@ class TableView extends IPSModuleStrict
         }
     }
 
-    /** Changed values as a list of key, column, old and new value. */
+    /**
+     * Changed values as a list of key, column, old and new value, with the
+     * whole row after the change (a removed row as it was before).
+     */
     private function Changes(array $Old, array $New, string $KeyField): array
     {
         $index = function (array $rows) use ($KeyField): array {
@@ -415,13 +418,15 @@ class TableView extends IPSModuleStrict
         foreach (array_keys($after + $before) as $k) {
             $a = $before[$k] ?? [];
             $b = $after[$k] ?? [];
+            $row = array_map(fn(mixed $value): mixed => $this->Plain($value), $after[$k] ?? $a);
             foreach (array_keys($b + $a) as $field) {
                 if (($a[$field] ?? null) !== ($b[$field] ?? null)) {
                     $changes[] = [
                         'key'    => substr((string) $k, 1),
                         'column' => (string) $field,
                         'old'    => $this->Plain($a[$field] ?? null),
-                        'new'    => $this->Plain($b[$field] ?? null)
+                        'new'    => $this->Plain($b[$field] ?? null),
+                        'row'    => $row
                     ];
                 }
             }
@@ -488,7 +493,9 @@ class TableView extends IPSModuleStrict
                 }
                 $values = [$binding['Column'] => GetValue($variable)];
                 if ($binding['ChangedColumn'] !== '') {
-                    $values[$binding['ChangedColumn']] = IPS_GetVariable($variable)['VariableChanged'];
+                    // 0: never changed since it was created; the cell stays empty.
+                    $changed = IPS_GetVariable($variable)['VariableChanged'];
+                    $values[$binding['ChangedColumn']] = $changed > 0 ? $changed : null;
                 }
                 $key = $binding['Key'];
                 $newKey = $integerKey && preg_match('/^-?\d+$/', $key) === 1 ? (int) $key : $key;

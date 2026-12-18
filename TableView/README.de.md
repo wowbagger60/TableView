@@ -240,7 +240,8 @@ TABVI_BindVariable($TableID, $Key, $Column, $VariableID, $ChangedColumn);
 - `$Column`: Spalte, die den Wert der Variable erhält.
 - `$ChangedColumn`: Spalte, die den Zeitpunkt der letzten Änderung erhält
   (Unix-Zeitstempel, passt zu einer Integer-Spalte mit Format «Datum und
-  Zeit»), oder `''`.
+  Zeit»), oder `''`. Wurde die Variable seit dem Anlegen nie geändert, bleibt
+  die Zelle leer.
 
 Der Wert wird unverändert übernommen; für Texte wie «Offen» sind die
 Ersetzungen da. Eine Bindung endet mit ihrer Zeile (`TABVI_DeleteRow`,
@@ -302,11 +303,13 @@ Kennzahlen sind dann schon nachgeführt.
 | `$_IPS` | Inhalt |
 |---|---|
 | `INSTANCE` | ID der TableView-Instanz |
-| `CHANGES` | JSON-Liste der geänderten Werte: `key`, `column`, `old`, `new` |
+| `CHANGES` | JSON-Liste der geänderten Werte: `key`, `column`, `old`, `new` und `row` |
 
-Bei einer neuen Zeile ist `old` `null`, bei einer entfernten Zeile `new`. Die
-Werte kommen ohne Schriftfarbe; ändert sich nur die Farbe, erscheint der Wert
-trotzdem in der Liste.
+`row` ist die ganze Zeile nach der Änderung, auch mit den Spalten, die nicht
+angezeigt werden. So hat das Skript alle Werte zur Hand, ohne `TABVI_GetRows`.
+Bei einer neuen Zeile ist `old` `null`, bei einer entfernten Zeile `new`; `row`
+ist dann die Zeile vor dem Entfernen. Die Werte kommen ohne Schriftfarbe; ändert
+sich nur die Farbe, erscheint der Wert trotzdem in der Liste.
 
 Das Skript darf selbst in die Tabelle schreiben. Diese Änderungen lösen es nicht
 erneut aus, ebenso wenig Änderungen, die andere Skripte genau in dieser Zeit
@@ -319,7 +322,7 @@ Beispiel: Schaltvorgänge zählen.
 $TableID = (int) $_IPS['INSTANCE'];
 foreach (json_decode($_IPS['CHANGES'], true) as $change) {
     if ($change['column'] === 'status' && $change['old'] === false && $change['new'] === true) {
-        $row = array_values(array_filter(TABVI_GetRows($TableID), fn($r) => (string) $r['id'] === $change['key']))[0];
+        $row = $change['row'];
         TABVI_SetRow($TableID, ['id' => $row['id'], 'count' => ($row['count'] ?? 0) + 1]);
     }
 }
@@ -337,6 +340,13 @@ Dieses Modul ist kostenlos. Schenkungen als Unterstützung für den Autor werden
 gerne angenommen: PayPal an ueli.schweizer@cassanis.fr
 
 ## 14. Änderungen
+
+### 1.0 Build 8
+
+- Gebundene Variable, die seit dem Anlegen nie geändert wurde: Die Spalte für
+  den Zeitpunkt der Änderung bleibt leer statt 01.01.1970.
+- Skript bei Änderung: Jeder Eintrag in `CHANGES` enthält in `row` die ganze
+  Zeile.
 
 ### 1.0 Build 7
 

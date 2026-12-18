@@ -87,7 +87,6 @@
             "Name of the variable": "Name der Variable",
             "For Bool, the highest value means at least one true, the lowest value all true, the sum the number of true. Without a name the variable is called like column and function and can be renamed in the object tree.": "Bei Bool bedeutet der höchste Wert «mindestens einer wahr», der tiefste «alle wahr», die Summe die Anzahl wahr. Ohne Namen heisst die Variable wie Spalte und Funktion und kann im Objektbaum umbenannt werden.",
             "Script on change": "Skript bei Änderung",
-            "Runs once after each change of the rows. $_IPS['INSTANCE'] is the table, $_IPS['CHANGES'] a JSON list of the changed values (key, column, old, new). Changes the script makes itself do not run it again.": "Läuft nach jeder Änderung der Zeilen einmal. $_IPS['INSTANCE'] ist die Tabelle, $_IPS['CHANGES'] eine JSON-Liste der geänderten Werte (key, column, old, new). Änderungen, die das Skript selbst macht, lösen es nicht erneut aus.",
             "The script on change does not exist": "Das Skript bei Änderung existiert nicht",
             "Key and column must not be empty.": "Schlüssel und Spalte dürfen nicht leer sein.",
             "The key column cannot be bound, and the two columns must differ.": "Die Schlüsselspalte kann nicht gebunden werden, und die beiden Spalten müssen verschieden sein.",
@@ -95,7 +94,8 @@
             "Summary %d: unknown column": "Kennzahl %d: unbekannte Spalte",
             "Summary %d: a String column has no summary": "Kennzahl %d: Eine String-Spalte hat keine Kennzahl",
             "Summary %d: invalid function": "Kennzahl %d: ungültige Funktion",
-            "Summary %d: defined twice": "Kennzahl %d: ist doppelt"
+            "Summary %d: defined twice": "Kennzahl %d: ist doppelt",
+            "Runs once after each change of the rows. $_IPS['INSTANCE'] is the table, $_IPS['CHANGES'] a JSON list of the changed values (key, column, old, new, row). Changes the script makes itself do not run it again.": "Läuft nach jeder Änderung der Zeilen einmal. $_IPS['INSTANCE'] ist die Tabelle, $_IPS['CHANGES'] eine JSON-Liste der geänderten Werte (key, column, old, new, row). Änderungen, die das Skript selbst macht, lösen es nicht erneut aus."
         },
         "fr": {
             "__language": "fr",
@@ -184,7 +184,6 @@
             "Name of the variable": "Nom de la variable",
             "For Bool, the highest value means at least one true, the lowest value all true, the sum the number of true. Without a name the variable is called like column and function and can be renamed in the object tree.": "Pour Bool, la valeur la plus haute signifie « au moins un vrai », la plus basse « tous vrais », la somme le nombre de vrais. Sans nom, la variable porte le nom de la colonne et de la fonction et peut être renommée dans l'arborescence.",
             "Script on change": "Script en cas de changement",
-            "Runs once after each change of the rows. $_IPS['INSTANCE'] is the table, $_IPS['CHANGES'] a JSON list of the changed values (key, column, old, new). Changes the script makes itself do not run it again.": "S'exécute une fois après chaque changement des lignes. $_IPS['INSTANCE'] est le tableau, $_IPS['CHANGES'] une liste JSON des valeurs modifiées (key, column, old, new). Les changements faits par le script lui-même ne le relancent pas.",
             "The script on change does not exist": "Le script en cas de changement n'existe pas",
             "Key and column must not be empty.": "La clé et la colonne ne doivent pas être vides.",
             "The key column cannot be bound, and the two columns must differ.": "La colonne clé ne peut pas être liée, et les deux colonnes doivent être différentes.",
@@ -192,7 +191,8 @@
             "Summary %d: unknown column": "Indicateur %d : colonne inconnue",
             "Summary %d: a String column has no summary": "Indicateur %d : une colonne String n'a pas d'indicateur",
             "Summary %d: invalid function": "Indicateur %d : fonction invalide",
-            "Summary %d: defined twice": "Indicateur %d : défini deux fois"
+            "Summary %d: defined twice": "Indicateur %d : défini deux fois",
+            "Runs once after each change of the rows. $_IPS['INSTANCE'] is the table, $_IPS['CHANGES'] a JSON list of the changed values (key, column, old, new, row). Changes the script makes itself do not run it again.": "S'exécute une fois après chaque changement des lignes. $_IPS['INSTANCE'] est le tableau, $_IPS['CHANGES'] une liste JSON des valeurs modifiées (key, column, old, new, row). Les changements faits par le script lui-même ne le relancent pas."
         }
     }
 }

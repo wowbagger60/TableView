@@ -379,7 +379,7 @@
                 },
                 {
                     "type": "Label",
-                    "caption": "Runs once after each change of the rows. $_IPS['INSTANCE'] is the table, $_IPS['CHANGES'] a JSON list of the changed values (key, column, old, new). Changes the script makes itself do not run it again."
+                    "caption": "Runs once after each change of the rows. $_IPS['INSTANCE'] is the table, $_IPS['CHANGES'] a JSON list of the changed values (key, column, old, new, row). Changes the script makes itself do not run it again."
                 }
             ]
         },
