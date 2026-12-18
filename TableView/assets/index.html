@@ -224,6 +224,11 @@
             r.text = keyOf(value);
             if (col.Type === 'Badge') {
                 const c = sub !== undefined ? sub : String(value);
+                if (sub === '') {
+                    // Substitute picked as transparent: no dot, no row colour.
+                    r.detail = esc(value);
+                    return r;
+                }
                 if (!COLOR.test(c)) {
                     return fail(t('Invalid colour code'));
                 }

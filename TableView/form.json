@@ -8,9 +8,9 @@
             "add": true,
             "delete": true,
             "changeOrder": true,
-            "onAdd": "$c = []; foreach ($Columns as $row) { $c[] = ['ID' => (string) $row['ID']]; } IPS_RequestAction($id, 'UpdateColumnOptions', json_encode($c));",
-            "onEdit": "$c = []; foreach ($Columns as $row) { $c[] = ['ID' => (string) $row['ID']]; } IPS_RequestAction($id, 'UpdateColumnOptions', json_encode($c));",
-            "onDelete": "$c = []; foreach ($Columns as $row) { $c[] = ['ID' => (string) $row['ID']]; } IPS_RequestAction($id, 'UpdateColumnOptions', json_encode($c));",
+            "onAdd": "$c = []; foreach ($Columns as $row) { $c[] = ['ID' => (string) $row['ID'], 'Type' => (string) $row['Type'], 'BadgeStyle' => isset($row['BadgeStyle']) ? (int) $row['BadgeStyle'] : 0, 'Decimals' => isset($row['Decimals']) ? (int) $row['Decimals'] : 0]; } IPS_RequestAction($id, 'UpdateColumnOptions', json_encode($c));",
+            "onEdit": "$c = []; foreach ($Columns as $row) { $c[] = ['ID' => (string) $row['ID'], 'Type' => (string) $row['Type'], 'BadgeStyle' => isset($row['BadgeStyle']) ? (int) $row['BadgeStyle'] : 0, 'Decimals' => isset($row['Decimals']) ? (int) $row['Decimals'] : 0]; } IPS_RequestAction($id, 'UpdateColumnOptions', json_encode($c));",
+            "onDelete": "$c = []; foreach ($Columns as $row) { $c[] = ['ID' => (string) $row['ID'], 'Type' => (string) $row['Type'], 'BadgeStyle' => isset($row['BadgeStyle']) ? (int) $row['BadgeStyle'] : 0, 'Decimals' => isset($row['Decimals']) ? (int) $row['Decimals'] : 0]; } IPS_RequestAction($id, 'UpdateColumnOptions', json_encode($c));",
             "columns": [
                 {
                     "caption": "ID",
@@ -256,7 +256,9 @@
                             "width": "160px",
                             "add": "",
                             "edit": {
-                                "type": "ValidationTextBox"
+                                "type": "ValidationTextBox",
+                                "enabled": false,
+                                "visible": false
                             }
                         },
                         {
@@ -265,14 +267,93 @@
                             "width": "auto",
                             "add": "",
                             "edit": {
+                                "type": "ValidationTextBox",
+                                "enabled": false,
+                                "visible": false
+                            }
+                        },
+                        {
+                            "caption": "Value",
+                            "name": "SourceText",
+                            "width": "100px",
+                            "add": "",
+                            "visible": false,
+                            "edit": {
                                 "type": "ValidationTextBox"
                             }
+                        },
+                        {
+                            "caption": "Value",
+                            "name": "SourceBool",
+                            "width": "100px",
+                            "add": "true",
+                            "visible": false,
+                            "edit": {
+                                "type": "Select",
+                                "options": [
+                                    {
+                                        "caption": "true",
+                                        "value": "true"
+                                    },
+                                    {
+                                        "caption": "false",
+                                        "value": "false"
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "caption": "Value",
+                            "name": "SourceNumber",
+                            "width": "100px",
+                            "add": 0,
+                            "visible": false,
+                            "edit": {
+                                "type": "NumberSpinner",
+                                "digits": 0
+                            }
+                        },
+                        {
+                            "caption": "Substitute",
+                            "name": "Text",
+                            "width": "100px",
+                            "add": "",
+                            "visible": false,
+                            "edit": {
+                                "type": "ValidationTextBox"
+                            }
+                        },
+                        {
+                            "caption": "Colour",
+                            "name": "Color",
+                            "width": "100px",
+                            "add": -1,
+                            "visible": false,
+                            "edit": {
+                                "type": "SelectColor",
+                                "allowTransparent": true
+                            }
+                        },
+                        {
+                            "caption": "Opacity",
+                            "name": "Opacity",
+                            "width": "100px",
+                            "add": 100,
+                            "visible": false,
+                            "edit": {
+                                "type": "NumberSpinner",
+                                "minimum": 0,
+                                "maximum": 100,
+                                "suffix": " %"
+                            }
                         }
-                    ]
+                    ],
+                    "onAdd": "$s = []; foreach ($Substitutes as $row) { $r = []; foreach (['Column', 'Source', 'Substitute', 'SourceText', 'SourceBool', 'SourceNumber', 'Text', 'Color', 'Opacity'] as $k) { if (isset($row[$k])) { $r[$k] = $row[$k]; } } $s[] = $r; } IPS_RequestAction($id, 'RefreshSubstitutes', json_encode($s));",
+                    "onEdit": "$s = []; foreach ($Substitutes as $row) { $r = []; foreach (['Column', 'Source', 'Substitute', 'SourceText', 'SourceBool', 'SourceNumber', 'Text', 'Color', 'Opacity'] as $k) { if (isset($row[$k])) { $r[$k] = $row[$k]; } } $s[] = $r; } IPS_RequestAction($id, 'RefreshSubstitutes', json_encode($s));"
                 },
                 {
                     "type": "Label",
-                    "caption": "Bool values are written as true and false. If a column has substitutes, every value needs one: other values are shown as #value? in the tile."
+                    "caption": "The dialog asks for the value in the type of the column. A Badge column gets a colour instead of a text: Transparent means no colour, the opacity applies only to a row background. If a column has substitutes, every value needs one: other values are shown as #value? in the tile."
                 }
             ]
         },

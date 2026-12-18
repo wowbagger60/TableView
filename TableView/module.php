@@ -56,10 +56,20 @@ class TableView extends IPSModuleStrict
 
         // Every column gets its summary for the list and the settings added in
         // later builds. Stored, then applied once more.
+        // Substitutes get the fields of the dialog (entries of earlier builds
+        // are converted) and their value and substitute as text for the list.
         $columns = $this->ReadList('Columns');
         $completed = array_map(fn(array $column): array => $this->CompleteColumn($column), $columns);
-        if ($completed !== $columns) {
-            IPS_SetProperty($this->InstanceID, 'Columns', json_encode($completed, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        $substitutes = $this->ReadList('Substitutes');
+        $info = $this->ColumnInfo($completed);
+        $completedSubstitutes = array_map(fn(array $entry): array => $this->CompleteSubstitute($entry, $info), $substitutes);
+        if ($completed !== $columns || $completedSubstitutes !== $substitutes) {
+            if ($completed !== $columns) {
+                IPS_SetProperty($this->InstanceID, 'Columns', json_encode($completed, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            }
+            if ($completedSubstitutes !== $substitutes) {
+                IPS_SetProperty($this->InstanceID, 'Substitutes', json_encode($completedSubstitutes, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            }
             IPS_ApplyChanges($this->InstanceID);
             return;
         }
@@ -124,6 +134,18 @@ class TableView extends IPSModuleStrict
                 $this->UpdateColumnOptions((string) $Value);
                 break;
 
+            case 'SubstituteDialog':
+                $column = $this->FormColumnInfo()[(string) $Value] ?? null;
+                foreach ($this->SubstituteVisibility($column) as $name => $visible) {
+                    $this->UpdateFormField($name, 'visible', $visible);
+                }
+                $this->UpdateFormField('SourceNumber', 'digits', $this->SubstituteDigits($column));
+                break;
+
+            case 'RefreshSubstitutes':
+                $this->RefreshSubstitutes((string) $Value);
+                break;
+
             case 'Dialog':
                 foreach ($this->DialogVisibility((string) $Value) as $name => $visible) {
                     $this->UpdateFormField($name, 'visible', $visible);
@@ -138,7 +160,8 @@ class TableView extends IPSModuleStrict
     public function GetConfigurationForm(): string
     {
         $form = json_decode((string) file_get_contents(__DIR__ . '/form.json'), true, 512, JSON_THROW_ON_ERROR);
-        $form['elements'] = $this->ApplyColumnOptions($form['elements'], $this->ColumnIDs($this->ReadList('Columns')));
+        $this->SetBuffer('FormColumns', '');
+        $form['elements'] = $this->ApplyColumnOptions($form['elements'], $this->ColumnInfo($this->ReadList('Columns')));
         foreach ($form['elements'] as &$element) {
             if (($element['name'] ?? '') === 'Columns') {
                 $element['form'] = $this->DialogCode($element['columns']);
@@ -931,18 +954,19 @@ class TableView extends IPSModuleStrict
         $substitutes = [];
         foreach ($this->ReadList('Substitutes') as $index => $entry) {
             $column = (string) ($entry['Column'] ?? '');
-            $source = (string) ($entry['Source'] ?? '');
             if (!isset($columns[$column])) {
                 $Problems[] = sprintf($this->Translate('Substitute %d: unknown column'), $index + 1);
                 continue;
             }
+            $type = $columns[$column]['Type'];
+            [$source, $substitute] = $this->SubstituteValues($entry, $type, $columns[$column]['Row']);
             if (isset($substitutes[$column][$source])) {
                 $Problems[] = sprintf($this->Translate('Substitute %d: value "%s" is defined twice'), $index + 1, $source);
                 continue;
             }
-            $substitute = (string) ($entry['Substitute'] ?? '');
-            $type = $columns[$column]['Type'];
-            if ($type === 'Badge' && preg_match(self::COLOR_PATTERN, $substitute) !== 1) {
+            // A colour picked as transparent ('') shows no colour.
+            $transparent = $substitute === '' && $this->IsPickerSubstitute($entry);
+            if ($type === 'Badge' && !$transparent && preg_match(self::COLOR_PATTERN, $substitute) !== 1) {
                 $Problems[] = sprintf($this->Translate('Substitute %d: "%s" is not a colour code like #43A047'), $index + 1, $substitute);
                 continue;
             }
@@ -1084,6 +1108,214 @@ class TableView extends IPSModuleStrict
     }
 
     // ------------------------------------------------------------------
+    // Substitutes
+    // ------------------------------------------------------------------
+
+    /** Type, row background and decimals per column ID, from the column list. */
+    private function ColumnInfo(array $Columns): array
+    {
+        $info = [];
+        foreach ($Columns as $column) {
+            if (!is_array($column)) {
+                continue;
+            }
+            $id = trim((string) ($column['ID'] ?? ''));
+            if ($id === '' || isset($info[$id])) {
+                continue;
+            }
+            $type = (string) ($column['Type'] ?? 'String');
+            $info[$id] = [
+                'Type'     => $type,
+                'Row'      => $type === 'Badge' && (int) ($column['BadgeStyle'] ?? self::BADGE_DOT) === self::BADGE_ROW,
+                'Decimals' => max(0, min(10, (int) ($column['Decimals'] ?? 0)))
+            ];
+        }
+        return $info;
+    }
+
+    /** Columns while the form is open: unsaved changes if any, else the saved ones. */
+    private function FormColumnInfo(): array
+    {
+        $buffered = json_decode($this->GetBuffer('FormColumns'), true);
+        return is_array($buffered) ? $buffered : $this->ColumnInfo($this->ReadList('Columns'));
+    }
+
+    /** Entries of the dialog have a colour field; those of builds before 10 only Source and Substitute. */
+    private function IsPickerSubstitute(array $Entry): bool
+    {
+        return array_key_exists('Color', $Entry);
+    }
+
+    /**
+     * Value and substitute as compared and shown: the value from the field
+     * that fits the type, for a Badge the colour code ('' = transparent),
+     * with the opacity only for a row background.
+     */
+    private function SubstituteValues(array $Entry, string $Type, bool $Row): array
+    {
+        if (!$this->IsPickerSubstitute($Entry)) {
+            return [(string) ($Entry['Source'] ?? ''), (string) ($Entry['Substitute'] ?? '')];
+        }
+        $number = $Entry['SourceNumber'] ?? 0;
+        $number = is_numeric($number) ? $number + 0 : 0;
+        $source = match ($Type) {
+            'Bool'    => ($Entry['SourceBool'] ?? 'true') === 'false' ? 'false' : 'true',
+            'Integer' => (string) (int) round((float) $number),
+            'Float'   => (string) (float) $number,
+            default   => (string) ($Entry['SourceText'] ?? '')
+        };
+        if ($Type !== 'Badge') {
+            return [$source, (string) ($Entry['Text'] ?? '')];
+        }
+        $color = (int) ($Entry['Color'] ?? -1);
+        if ($color < 0) {
+            return [$source, ''];
+        }
+        $code = sprintf('#%06X', $color & 0xFFFFFF);
+        $opacity = max(0, min(100, (int) ($Entry['Opacity'] ?? 100)));
+        if ($Row && $opacity < 100) {
+            $code .= sprintf('%02X', (int) round($opacity * 255 / 100));
+        }
+        return [$source, $code];
+    }
+
+    /**
+     * Substitute with all fields of the dialog and Source and Substitute as
+     * text for the list. Entries of earlier builds are converted when their
+     * value fits the type of the column; the others stay as they are, so the
+     * problem is still reported.
+     */
+    private function CompleteSubstitute(array $Entry, array $Info): array
+    {
+        $column = $Info[(string) ($Entry['Column'] ?? '')] ?? null;
+        if (!$this->IsPickerSubstitute($Entry)) {
+            if ($column === null) {
+                return $Entry;
+            }
+            $source = (string) ($Entry['Source'] ?? '');
+            $substitute = (string) ($Entry['Substitute'] ?? '');
+            $type = $column['Type'];
+            if (($type === 'Badge' && preg_match(self::COLOR_PATTERN, $substitute) !== 1)
+                || (in_array($type, ['Integer', 'Float'], true) && !is_numeric($source))
+                || ($type === 'Bool' && !in_array($source, ['true', 'false'], true))) {
+                return $Entry;
+            }
+            $Entry['SourceText'] = $source;
+            $Entry['SourceBool'] = $source === 'false' ? 'false' : 'true';
+            $Entry['SourceNumber'] = is_numeric($source) ? $source + 0 : 0;
+            if ($type === 'Badge') {
+                [$Entry['Color'], $Entry['Opacity']] = $this->ParseColor($substitute);
+                $Entry['Text'] = '';
+            } else {
+                $Entry['Text'] = $substitute;
+                $Entry['Color'] = -1;
+                $Entry['Opacity'] = 100;
+            }
+        }
+        $Entry += ['SourceText' => '', 'SourceBool' => 'true', 'SourceNumber' => 0, 'Text' => '', 'Color' => -1, 'Opacity' => 100];
+
+        $type = $column['Type'] ?? 'String';
+        [$source, $substitute] = $this->SubstituteValues($Entry, $type, $column['Row'] ?? false);
+        if ($type === 'Badge') {
+            $opacity = max(0, min(100, (int) $Entry['Opacity']));
+            $substitute = (int) $Entry['Color'] < 0 ? $this->Translate('Transparent')
+                : substr($substitute, 0, 7) . (($column['Row'] ?? false) && $opacity < 100 ? ' · ' . $opacity . ' %' : '');
+        }
+        $Entry['Source'] = $source;
+        $Entry['Substitute'] = $substitute;
+        return $Entry;
+    }
+
+    /** Colour code as colour (integer) and opacity in percent. */
+    private function ParseColor(string $Code): array
+    {
+        $hex = substr($Code, 1);
+        if (strlen($hex) <= 4) {
+            $hex = implode('', array_map(fn(string $digit): string => $digit . $digit, str_split($hex)));
+        }
+        $opacity = strlen($hex) === 8 ? (int) round(hexdec(substr($hex, 6, 2)) * 100 / 255) : 100;
+        return [(int) hexdec(substr($hex, 0, 6)), $opacity];
+    }
+
+    /** Fields of the substitute dialog that apply to the column. */
+    private function SubstituteVisibility(?array $Column): array
+    {
+        $type = $Column['Type'] ?? 'String';
+        $number = in_array($type, ['Integer', 'Float'], true);
+        return [
+            'SourceText'   => !$number && $type !== 'Bool',
+            'SourceBool'   => $type === 'Bool',
+            'SourceNumber' => $number,
+            'Text'         => $type !== 'Badge',
+            'Color'        => $type === 'Badge',
+            'Opacity'      => $type === 'Badge' && ($Column['Row'] ?? false)
+        ];
+    }
+
+    private function SubstituteDigits(?array $Column): int
+    {
+        return ($Column['Type'] ?? '') === 'Float' ? (int) $Column['Decimals'] : 0;
+    }
+
+    /** Updates the text of value and substitute in the open list after an edit. */
+    private function RefreshSubstitutes(string $Rows): void
+    {
+        $rows = json_decode($Rows, true);
+        if (!is_array($rows) || !array_is_list($rows)) {
+            return;
+        }
+        $info = $this->FormColumnInfo();
+        $rows = array_map(fn(mixed $row): array => $this->CompleteSubstitute(is_array($row) ? $row : [], $info), $rows);
+        $this->UpdateFormField('Substitutes', 'values', json_encode($rows, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+    }
+
+    /**
+     * PHP code for the "form" of the substitute list: the dialog asks for the
+     * value in the type of the chosen column (text, true/false, number) and
+     * for a Badge column for a colour instead of a text, with the opacity for
+     * a row background. A change of column follows via 'SubstituteDialog'.
+     */
+    private function SubstituteDialogCode(array $ListColumns, array $Info): string
+    {
+        $elements = [];
+        foreach ($ListColumns as $column) {
+            if (!isset($column['edit']) || in_array($column['name'], ['Source', 'Substitute'], true)) {
+                continue;
+            }
+            $element = $column['edit'];
+            unset($element['visible']);
+            $element['name'] = $column['name'];
+            $element['caption'] = $this->Translate($column['caption']);
+            if ($column['name'] === 'Column') {
+                $element['options'] = array_map(fn(string $id): array => ['caption' => $id, 'value' => $id], array_map('strval', array_keys($Info)));
+            } elseif (isset($element['options'])) {
+                foreach ($element['options'] as &$option) {
+                    $option['caption'] = $this->Translate($option['caption']);
+                }
+                unset($option);
+            }
+            $elements[] = $element;
+        }
+        $table = ['' => $this->SubstituteVisibility(null) + ['Digits' => 0]];
+        foreach ($Info as $id => $column) {
+            $table['c' . $id] = $this->SubstituteVisibility($column) + ['Digits' => $this->SubstituteDigits($column)];
+        }
+
+        return '$R = isset($Substitutes) ? $Substitutes : [];' . "\n"
+            . 'if (is_object($R) && !($R instanceof ArrayAccess)) { $R = (array)$R; }' . "\n"
+            . '$C = isset($R[\'Column\']) ? \'c\' . $R[\'Column\'] : \'\';' . "\n"
+            . '$Table = ' . var_export($table, true) . ';' . "\n"
+            . '$V = isset($Table[$C]) ? $Table[$C] : $Table[\'\'];' . "\n"
+            . '$E = ' . var_export($elements, true) . ';' . "\n"
+            . 'foreach ($E as &$X) {' . "\n"
+            . '    if (isset($V[$X[\'name\']])) { $X[\'visible\'] = $V[$X[\'name\']]; }' . "\n"
+            . '    if ($X[\'name\'] === \'SourceNumber\') { $X[\'digits\'] = $V[\'Digits\']; }' . "\n"
+            . '    if ($X[\'name\'] === \'Column\') { $X[\'onChange\'] = "IPS_RequestAction(\\$id, \'SubstituteDialog\', \\$Column);"; }' . "\n"
+            . '}' . "\n"
+            . 'return $E;';
+    }
+
+    // ------------------------------------------------------------------
     // Visualization
     // ------------------------------------------------------------------
 
@@ -1156,12 +1388,20 @@ class TableView extends IPSModuleStrict
             return;
         }
 
+        // The substitute dialog needs the types of the unsaved columns, also
+        // for a change of column in the open dialog.
+        $info = $this->ColumnInfo($decoded);
+        $this->SetBuffer('FormColumns', json_encode($info, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+
         $form = json_decode((string) file_get_contents(__DIR__ . '/form.json'), true, 512, JSON_THROW_ON_ERROR);
-        $elements = $this->ApplyColumnOptions($form['elements'], $this->ColumnIDs($decoded));
+        $elements = $this->ApplyColumnOptions($form['elements'], $info);
         foreach (['Substitutes', 'Sorting', 'Summaries'] as $name) {
             $list = $this->FindElement($elements, $name);
             if ($list !== null) {
                 $this->UpdateFormField($name, 'columns', json_encode($list['columns'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+                if (isset($list['form'])) {
+                    $this->UpdateFormField($name, 'form', $list['form']);
+                }
             }
         }
     }
@@ -1226,28 +1466,17 @@ class TableView extends IPSModuleStrict
             . 'return $E;';
     }
 
-    private function ColumnIDs(array $Columns): array
+    private function ApplyColumnOptions(array $Elements, array $Info): array
     {
-        $ids = [];
-        foreach ($Columns as $column) {
-            if (!is_array($column)) {
-                continue;
-            }
-            $id = trim((string) ($column['ID'] ?? ''));
-            if ($id !== '' && !in_array($id, $ids, true)) {
-                $ids[] = $id;
-            }
-        }
-        return $ids;
-    }
-
-    private function ApplyColumnOptions(array $Elements, array $IDs): array
-    {
+        $IDs = array_map('strval', array_keys($Info));
         $options = array_map(fn(string $id): array => ['caption' => $id, 'value' => $id], $IDs);
 
         foreach ($Elements as &$element) {
             if (isset($element['items']) && is_array($element['items'])) {
-                $element['items'] = $this->ApplyColumnOptions($element['items'], $IDs);
+                $element['items'] = $this->ApplyColumnOptions($element['items'], $Info);
+            }
+            if (($element['type'] ?? '') === 'List' && ($element['name'] ?? '') === 'Substitutes') {
+                $element['form'] = $this->SubstituteDialogCode($element['columns'], $Info);
             }
             if (($element['type'] ?? '') !== 'List' || !in_array($element['name'] ?? '', ['Substitutes', 'Sorting', 'Summaries'], true)) {
                 continue;

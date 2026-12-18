@@ -23,7 +23,7 @@
             "Column": "Spalte",
             "Value": "Wert",
             "Substitute": "Ersatzwert",
-            "Bool values are written as true and false. If a column has substitutes, every value needs one: other values are shown as #value? in the tile.": "Bool-Werte werden als true und false geschrieben. Hat eine Spalte Ersetzungen, braucht jeder Wert eine: andere Werte erscheinen in der Kachel als #Wert?.",
+            "The dialog asks for the value in the type of the column. A Badge column gets a colour instead of a text: Transparent means no colour, the opacity applies only to a row background. If a column has substitutes, every value needs one: other values are shown as #value? in the tile.": "Der Dialog fragt den Wert im Typ der Spalte ab. Eine Badge-Spalte erhält statt eines Textes eine Farbe: Transparent bedeutet keine Farbe, die Deckung gilt nur für den Zeilenhintergrund. Hat eine Spalte Ersetzungen, braucht jeder Wert eine: Andere Werte erscheinen in der Kachel als #Wert?.",
             "Default sorting": "Standard-Sortierung",
             "Sort by (first entry first)": "Sortieren nach (erster Eintrag zuerst)",
             "Direction": "Richtung",
@@ -101,7 +101,12 @@
             "Row background": "Zeilenhintergrund",
             "The column does not exist.": "Die Spalte existiert nicht.",
             "The row does not exist.": "Die Zeile existiert nicht.",
-            "The target object does not exist.": "Das Zielobjekt existiert nicht."
+            "The target object does not exist.": "Das Zielobjekt existiert nicht.",
+            "Colour": "Farbe",
+            "Opacity": "Deckung",
+            "Transparent": "Transparent",
+            "true": "true",
+            "false": "false"
         },
         "fr": {
             "__language": "fr",
@@ -126,7 +131,7 @@
             "Column": "Colonne",
             "Value": "Valeur",
             "Substitute": "Substitut",
-            "Bool values are written as true and false. If a column has substitutes, every value needs one: other values are shown as #value? in the tile.": "Les valeurs Bool s'écrivent true et false. Si une colonne a des substitutions, chaque valeur en a besoin : les autres valeurs s'affichent comme #valeur? dans la tuile.",
+            "The dialog asks for the value in the type of the column. A Badge column gets a colour instead of a text: Transparent means no colour, the opacity applies only to a row background. If a column has substitutes, every value needs one: other values are shown as #value? in the tile.": "La boîte de dialogue demande la valeur dans le type de la colonne. Une colonne Badge reçoit une couleur au lieu d'un texte : Transparent signifie aucune couleur, l'opacité ne s'applique qu'au fond de ligne. Si une colonne a des substituts, chaque valeur en a besoin : les autres valeurs apparaissent comme #valeur? dans la tuile.",
             "Default sorting": "Tri par défaut",
             "Sort by (first entry first)": "Trier par (première entrée d'abord)",
             "Direction": "Sens",
@@ -204,7 +209,12 @@
             "Row background": "Fond de ligne",
             "The column does not exist.": "La colonne n'existe pas.",
             "The row does not exist.": "La ligne n'existe pas.",
-            "The target object does not exist.": "L'objet cible n'existe pas."
+            "The target object does not exist.": "L'objet cible n'existe pas.",
+            "Colour": "Couleur",
+            "Opacity": "Opacité",
+            "Transparent": "Transparent",
+            "true": "true",
+            "false": "false"
         }
     }
 }

@@ -103,24 +103,28 @@ erscheint derselbe Wert eben mehrmals.
 ## 4. Ersetzungen und Badges
 
 Die Liste «Ersetzungen» ersetzt Werte einer Spalte: Spalte, Wert, Ersatzwert.
-Bool-Werte werden als `true` und `false` geschrieben.
+Der Bearbeiten-Dialog fragt den Wert im Typ der gewählten Spalte ab: Text bei
+String und Badge, `true`/`false` bei Bool, eine Zahl bei Integer und Float (mit
+den Nachkommastellen der Spalte). Bei einer Badge-Spalte ist der Ersatzwert eine
+Farbe aus dem Farbwähler statt eines Textes, siehe unten.
 
 Hat eine Spalte Ersetzungen, braucht **jeder** Wert eine. Ein anderer Wert gilt
 als Fehler (siehe [Fehlerhafte Werte](#7-fehlerhafte-werte)).
 
-Eine **Badge**-Spalte zeigt nur einen farbigen Punkt. Der Wert ist ein Farbcode
-(`#43A047` oder `#4A4`), entweder direkt oder über eine Ersetzung:
+Eine **Badge**-Spalte zeigt nur einen farbigen Punkt. Die Farbe kommt aus einer
+Ersetzung oder direkt als Farbcode vom Skript (`#43A047` oder `#4A4`):
 
-| Spalte | Wert | Ersatzwert |
+| Spalte | Wert | Farbe |
 |---|---|---|
-| status | 0 | #E53935 |
-| status | 1 | #FDD835 |
-| status | 2 | #43A047 |
+| status | 0 | Rot |
+| status | 1 | Gelb |
+| status | 2 | Grün |
 
-Ohne Ersetzungen muss das Script den Farbcode selbst liefern. Wählen Sie Farben,
+In der Ersetzung bedeutet die Farbe **Transparent**: keine Farbe. Der Punkt
+fehlt, die Zeile bleibt neutral, und es ist kein Fehler. Wählen Sie Farben,
 die im hellen und im dunklen Theme gut sichtbar sind.
 
-**Deckungsgrad:** Ein Farbcode kann zwei weitere Stellen für den Deckungsgrad
+**Deckungsgrad im Skript:** Ein Farbcode kann zwei weitere Stellen für den Deckungsgrad
 haben, von `00` (durchsichtig) bis `FF` (deckend): `#RRGGBBAA`, kurz `#RGBA`.
 Ohne diese Stellen ist die Farbe deckend, `#E53935` ist also dasselbe wie
 `#E53935FF`. Einige Werte:
@@ -140,15 +144,17 @@ Schriftfarbe von Werten (`['value' => …, 'color' => …]`).
 **Zeilenhintergrund:** Mit «Badge-Darstellung: Zeilenhintergrund» zeigt die
 Badge-Spalte keinen Punkt, sondern färbt den Hintergrund der ganzen Zeile ein.
 Die Spalte selbst wird dann nicht angezeigt, nur in der Detailansicht. So werden
-wichtige Zeilen markiert, ohne dass die Tabelle bunt wird:
+wichtige Zeilen markiert, ohne dass die Tabelle bunt wird. Nur hier fragt der
+Dialog auch die **Deckung** ab (100 % = volle Farbe):
 
-| Spalte | Wert | Ersatzwert |
-|---|---|---|
-| alarm | 0 | #E53935 |
-| alarm | 1 | #FDD835 |
-| alarm | 2 | #1E88E540 |
+| Spalte | Wert | Farbe | Deckung |
+|---|---|---|---|
+| alarm | 0 | Rot | 100 % |
+| alarm | 1 | Gelb | 100 % |
+| alarm | 2 | Blau | 25 % |
+| alarm | 3 | Transparent | |
 
-Zeilen ohne Wert in der Spalte bleiben neutral. Die Schrift bleibt in der Farbe
+Zeilen ohne Wert in der Spalte oder mit transparenter Farbe bleiben neutral. Die Schrift bleibt in der Farbe
 des Themes, wenn sie auf der Zeilenfarbe gut lesbar ist, sonst wird sie schwarz
 oder weiss. Haben mehrere Badge-Spalten diese Darstellung, gilt die erste, die
 für die Zeile eine Farbe liefert; so lassen sich Prioritäten setzen, z. B. Alarm
@@ -158,9 +164,10 @@ Wer denselben Wert als Punkt und als Text zeigen will, legt zwei Spalten an,
 z. B. `dot` (Badge) und `state` (Integer mit Ersetzung `0` → «Offen»), und
 schickt den Wert in beiden: `['dot' => 0, 'state' => 0]`.
 
-Beim Übernehmen prüft das Modul die Ersetzungen: Bei einer Badge-Spalte muss der
-Ersatzwert ein Farbcode sein, eine Bool-Spalte kennt nur `true` und `false`, und
-`true`/`false` gibt es nur in Bool- und Badge-Spalten.
+Beim Übernehmen prüft das Modul die Ersetzungen: Jeder Wert darf pro Spalte nur
+einmal vorkommen, und `true`/`false` gibt es nur in Bool- und Badge-Spalten.
+Ersetzungen aus Build 9 und früher (Ersatzwert als Text bzw. Farbcode) übernimmt
+das Modul beim ersten Übernehmen in den Dialog, die Liste zeigt sie unverändert.
 
 ## 5. Sortierung
 
@@ -429,6 +436,13 @@ Dieses Modul ist kostenlos. Schenkungen als Unterstützung für den Autor werden
 gerne angenommen: PayPal an ueli.schweizer@cassanis.fr
 
 ## 15. Änderungen
+
+### 1.0 Build 10
+
+- Der Ersetzungs-Dialog fragt den Wert im Typ der Spalte ab (Text, true/false,
+  Zahl). Bei Badge-Spalten gibt es statt des Farbcodes einen Farbwähler, mit
+  Transparent für «keine Farbe», und beim Zeilenhintergrund die Deckung in
+  Prozent. Bestehende Ersetzungen werden übernommen.
 
 ### 1.0 Build 9
 

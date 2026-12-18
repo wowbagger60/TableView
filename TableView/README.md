@@ -100,24 +100,28 @@ times.
 ## 4. Substitutes and badges
 
 The "Substitutes" list replaces values of a column: column, value, substitute.
-Bool values are written as `true` and `false`.
+The edit dialog asks for the value in the type of the chosen column: text for
+String and Badge, `true`/`false` for Bool, a number for Integer and Float (with
+the decimals of the column). In a Badge column the substitute is a colour from
+the colour picker instead of a text, see below.
 
 If a column has substitutes, **every** value needs one. Any other value is an
 error (see [Invalid values](#7-invalid-values)).
 
-A **Badge** column shows only a coloured dot. Its value is a colour code
-(`#43A047` or `#4A4`), either directly or via a substitute:
+A **Badge** column shows only a coloured dot. The colour comes from a substitute
+or directly as a colour code from the script (`#43A047` or `#4A4`):
 
-| Column | Value | Substitute |
+| Column | Value | Colour |
 |---|---|---|
-| status | 0 | #E53935 |
-| status | 1 | #FDD835 |
-| status | 2 | #43A047 |
+| status | 0 | red |
+| status | 1 | yellow |
+| status | 2 | green |
 
-Without substitutes the script must supply the colour code itself. Choose
-colours that are visible in both the light and the dark theme.
+In a substitute the colour **Transparent** means no colour: no dot, the row
+stays neutral, and it is no error. Choose colours that are visible in both the
+light and the dark theme.
 
-**Opacity:** A colour code can have two more digits for the opacity, from `00`
+**Opacity in scripts:** A colour code can have two more digits for the opacity, from `00`
 (transparent) to `FF` (opaque): `#RRGGBBAA`, short `#RGBA`. Without them the
 colour is opaque, so `#E53935` is the same as `#E53935FF`. Some values:
 
@@ -136,15 +140,17 @@ of values (`['value' => …, 'color' => …]`).
 **Row background:** With "Badge display: Row background" the Badge column shows
 no dot but colours the background of the whole row. The column itself is then
 not shown, only in the detail view. Important rows are marked without making the
-table colourful:
+table colourful. Only here the dialog also asks for the **opacity** (100 % =
+full colour):
 
-| Column | Value | Substitute |
-|---|---|---|
-| alarm | 0 | #E53935 |
-| alarm | 1 | #FDD835 |
-| alarm | 2 | #1E88E540 |
+| Column | Value | Colour | Opacity |
+|---|---|---|---|
+| alarm | 0 | red | 100 % |
+| alarm | 1 | yellow | 100 % |
+| alarm | 2 | blue | 25 % |
+| alarm | 3 | Transparent | |
 
-Rows without a value in the column stay neutral. The text keeps the colour of
+Rows without a value in the column or with a transparent colour stay neutral. The text keeps the colour of
 the theme if it is readable on the row colour, otherwise it becomes black or
 white. If several Badge columns use this display, the first one that gives the
 row a colour wins; this sets priorities, e.g. alarm before warning. Sorting and
@@ -154,9 +160,11 @@ To show the same value as a dot and as text, create two columns, e.g. `dot`
 (Badge) and `state` (Integer with substitute `0` → "Open"), and send the value
 in both: `['dot' => 0, 'state' => 0]`.
 
-When the configuration is applied, the module checks the substitutes: in a
-Badge column the substitute must be a colour code, a Bool column only has
-`true` and `false`, and `true`/`false` only occur in Bool and Badge columns.
+When the configuration is applied, the module checks the substitutes: each value
+may occur only once per column, and `true`/`false` only occur in Bool and Badge
+columns. Substitutes of build 9 and earlier (substitute as text or colour code)
+are taken over into the dialog on the first apply; the list shows them as
+before.
 
 ## 5. Sorting
 
@@ -410,6 +418,13 @@ This module is free of charge. Donations to support the author are gratefully
 accepted: PayPal to ueli.schweizer@cassanis.fr
 
 ## 15. Changes
+
+### 1.0 Build 10
+
+- The substitute dialog asks for the value in the type of the column (text,
+  true/false, number). Badge columns get a colour picker instead of the colour
+  code, with Transparent for "no colour", and for a row background the opacity
+  in percent. Existing substitutes are taken over.
 
 ### 1.0 Build 9
 

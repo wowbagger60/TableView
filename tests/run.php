@@ -458,6 +458,79 @@ unset($GLOBALS['vars'][700]);
 $restarted->ApplyChanges();
 check($restarted->GetBindings() === [] && $restarted->messages === [], 'binding of a deleted variable dropped on apply');
 
+// ---------------------------------------------------------------- substitute dialog
+$cols = [column('id', 'String', ['Key' => true]), column('n', 'Integer'), column('f', 'Float', ['Decimals' => 2]), column('ok', 'Bool'),
+    column('dot', 'Badge'), column('row', 'Badge', ['BadgeStyle' => 1])];
+$legacy = [
+    ['Column' => 'n', 'Source' => '2', 'Substitute' => 'Two'],
+    ['Column' => 'ok', 'Source' => 'false', 'Substitute' => 'No'],
+    ['Column' => 'dot', 'Source' => 'true', 'Substitute' => '#4A4'],
+    ['Column' => 'row', 'Source' => '0', 'Substitute' => '#E5393540'],
+    ['Column' => 'f', 'Source' => '1.5', 'Substitute' => 'x']
+];
+$m = instance(90, ['Columns' => $cols, 'Substitutes' => $legacy]);
+$stored = json_decode($m->properties['Substitutes'], true);
+check($m->status === 102 && $m->applies === 1, 'substitutes of earlier builds converted once');
+check($stored[0]['SourceNumber'] === 2 && $stored[0]['Text'] === 'Two' && $stored[0]['Color'] === -1, 'number and text converted');
+check($stored[1]['SourceBool'] === 'false' && $stored[1]['Source'] === 'false', 'Bool value converted');
+check($stored[2]['Color'] === 0x44AA44 && $stored[2]['Opacity'] === 100 && $stored[2]['Substitute'] === '#44AA44', 'short colour code converted');
+check($stored[3]['Color'] === 0xE53935 && $stored[3]['Opacity'] === 25 && $stored[3]['Substitute'] === '#E53935 · 25 %', 'opacity converted and shown');
+check(render($m)['Substitutes'] === ['n' => ['2' => 'Two'], 'ok' => ['false' => 'No'], 'dot' => ['true' => '#44AA44'], 'row' => ['0' => '#E5393540'], 'f' => ['1.5' => 'x']],
+    'converted substitutes work as before');
+$m->ApplyChanges();
+check($m->applies === 1, 'converted substitutes are not stored again');
+
+// Dialog entries: value from the field of the type, colour from the picker.
+$picked = fn(array $e) => array_merge(['SourceText' => '', 'SourceBool' => 'true', 'SourceNumber' => 0, 'Text' => '', 'Color' => -1, 'Opacity' => 100], $e);
+$m = instance(91, ['Columns' => $cols, 'Substitutes' => [
+    $picked(['Column' => 'n', 'SourceNumber' => 3, 'SourceText' => 'ignored', 'Text' => 'Three']),
+    $picked(['Column' => 'f', 'SourceNumber' => 2.5, 'Text' => 'Half']),
+    $picked(['Column' => 'ok', 'SourceBool' => 'true', 'Text' => 'Yes']),
+    $picked(['Column' => 'dot', 'SourceText' => '1', 'Color' => 0x1E88E5, 'Opacity' => 40]),
+    $picked(['Column' => 'dot', 'SourceText' => '0', 'Color' => -1]),
+    $picked(['Column' => 'row', 'SourceText' => '1', 'Color' => 0xFDD835, 'Opacity' => 50]),
+    $picked(['Column' => 'row', 'SourceText' => '2', 'Color' => 0x43A047])
+]]);
+check($m->status === 102 && $m->applies === 1, 'dialog entries valid, only the text for the list added');
+check(render($m)['Substitutes'] === ['n' => ['3' => 'Three'], 'f' => ['2.5' => 'Half'], 'ok' => ['true' => 'Yes'],
+    'dot' => ['1' => '#1E88E5', '0' => ''], 'row' => ['1' => '#FDD83580', '2' => '#43A047']], 'opacity only for a row background, transparent is empty');
+$stored = json_decode($m->properties['Substitutes'], true);
+check(array_column($stored, 'Source') === ['3', '2.5', 'true', '1', '0', '1', '2'], 'value as text for the list');
+check(array_column($stored, 'Substitute') === ['Three', 'Half', 'Yes', '#1E88E5', 'Transparent', '#FDD835 · 50 %', '#43A047'], 'substitute as text for the list');
+$bad = instance(92, ['Columns' => $cols, 'Substitutes' => [$picked(['Column' => 'n', 'SourceNumber' => 3]), $picked(['Column' => 'n', 'SourceNumber' => 3.2])]]);
+check($bad->status === 201 && str_contains($bad->log[0], 'value "3" is defined twice'), 'same value twice reported');
+$bad = instance(93, ['Columns' => $cols, 'Substitutes' => [['Column' => 'dot', 'Source' => '1', 'Substitute' => '']]]);
+check($bad->status === 201 && !isset(json_decode($bad->properties['Substitutes'], true)[0]['Color']), 'empty colour code of an earlier build stays an error');
+
+// The dialog shows the fields of the column type.
+$sform = json_decode($m->GetConfigurationForm(), true);
+$list = $find($sform['elements'], 'Substitutes');
+check(array_column(array_filter($list['columns'], fn($c) => ($c['visible'] ?? true) !== false), 'name') === ['Column', 'Source', 'Substitute'], 'list shows column, value and substitute');
+$sdialog = function (string $code, $row) { $Substitutes = $row; return eval($code); };
+$shown = fn(array $e) => array_values(array_column(array_filter($e, fn($x) => $x['visible'] ?? true), 'name'));
+check($shown($sdialog($list['form'], ['Column' => 'n'])) === ['Column', 'SourceNumber', 'Text'], 'Integer: number and text');
+check($shown($sdialog($list['form'], ['Column' => 'ok'])) === ['Column', 'SourceBool', 'Text'], 'Bool: true/false and text');
+check($shown($sdialog($list['form'], new ArrayObject(['Column' => 'dot']))) === ['Column', 'SourceText', 'Color'], 'Badge: text value and colour');
+check($shown($sdialog($list['form'], ['Column' => 'row'])) === ['Column', 'SourceText', 'Color', 'Opacity'], 'row background: opacity as well');
+check($shown($sdialog($list['form'], ['Column' => 'unknown'])) === ['Column', 'SourceText', 'Text'], 'unknown column: text');
+$e = $sdialog($list['form'], ['Column' => 'f']);
+$byName = array_column($e, null, 'name');
+check($byName['SourceNumber']['digits'] === 2 && $byName['Column']['onChange'] === "IPS_RequestAction(\$id, 'SubstituteDialog', \$Column);", 'Float digits, column change reported');
+check(array_column($byName['Column']['options'], 'value') === ['id', 'n', 'f', 'ok', 'dot', 'row'] && $byName['Color']['allowTransparent'] === true, 'column options and transparent colour');
+
+$m->RequestAction('SubstituteDialog', 'row');
+check($m->formFields['Opacity']['visible'] === true && $m->formFields['Text']['visible'] === false && $m->formFields['SourceNumber']['digits'] === 0, 'column change in the open dialog');
+$m->RequestAction('UpdateColumnOptions', json_encode([['ID' => 'id', 'Type' => 'String'], ['ID' => 'row', 'Type' => 'Float', 'Decimals' => 1]]));
+check(isset($m->formFields['Substitutes']['form']), 'unsaved columns update the dialog');
+$m->RequestAction('SubstituteDialog', 'row');
+check($m->formFields['SourceNumber']['visible'] === true && $m->formFields['SourceNumber']['digits'] === 1, 'dialog follows the unsaved type');
+$m->RequestAction('RefreshSubstitutes', json_encode([$picked(['Column' => 'row', 'SourceNumber' => 1.25, 'Text' => 'x']), ['Column' => 'id', 'Source' => 'a', 'Substitute' => 'b']]));
+$values = json_decode($m->formFields['Substitutes']['values'], true);
+check(array_column($values, 'Source') === ['1.25', 'a'] && $values[1]['Text'] === 'b', 'list text refreshed after an edit, old entry converted');
+$m->GetConfigurationForm();
+$m->RequestAction('SubstituteDialog', 'row');
+check($m->formFields['Opacity']['visible'] === true, 'saved columns again after the form is reloaded');
+
 // ---------------------------------------------------------------- row background and targets
 $GLOBALS['started'] = [];
 $GLOBALS['links'] = [];
