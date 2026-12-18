@@ -10,7 +10,7 @@ and MAC, open windows by room or shutters. The columns are defined in the
 instance configuration, the rows are filled by scripts or bound directly to
 variables.
 
-- Data types String, Integer, Float, Bool and Badge (coloured dot)
+- Data types String, Integer, Float, Bool and Badge (coloured dot or coloured row)
 - Substitutes per column, e.g. `0` → "Online" or `0` → `#E53935`
 - Grouping: equal values in consecutive rows are merged
 - Default sorting by several columns, re-sorting by click
@@ -19,6 +19,7 @@ variables.
 - Bind cells to variables: they follow the variable without events
 - Summaries as status variables (e.g. "at least one light on") for alarms
 - A script on every change, with old and new values
+- Click targets per cell or row: run a script or open an object
 
 ## Contents
 
@@ -33,9 +34,10 @@ variables.
 9. [Binding variables](#9-binding-variables)
 10. [Summaries](#10-summaries)
 11. [Script on change](#11-script-on-change)
-12. [Limits](#12-limits)
-13. [Support](#13-support)
-14. [Changes](#14-changes)
+12. [Click targets](#12-click-targets)
+13. [Limits](#13-limits)
+14. [Support](#14-support)
+15. [Changes](#15-changes)
 
 ## 1. Requirements
 
@@ -82,6 +84,7 @@ Each entry of the "Columns" list is a table column, in display order.
 | Sortable | A click on the header sorts by this column |
 | Group | Equal values in consecutive rows are merged into one cell |
 | Vertical | Alignment of merged cells: center or top |
+| Badge display | Badge only: dot or row background, see [badges](#4-substitutes-and-badges) |
 
 The edit dialog shows only the settings that fit the type. In the list, the
 column "Details" sums up prefix, postfix, format and decimals.
@@ -113,6 +116,39 @@ A **Badge** column shows only a coloured dot. Its value is a colour code
 
 Without substitutes the script must supply the colour code itself. Choose
 colours that are visible in both the light and the dark theme.
+
+**Opacity:** A colour code can have two more digits for the opacity, from `00`
+(transparent) to `FF` (opaque): `#RRGGBBAA`, short `#RGBA`. Without them the
+colour is opaque, so `#E53935` is the same as `#E53935FF`. Some values:
+
+| Opacity | Digits | Example |
+|---|---|---|
+| 100 % | `FF` (or leave out) | `#E53935` |
+| 75 % | `C0` | `#E53935C0` |
+| 50 % | `80` | `#E5393580` |
+| 25 % | `40` | `#E5393540` |
+| 12 % | `20` | `#E5393520` |
+
+A partly transparent colour mixes with the background of the tile and so fits
+both the light and the dark theme. This applies to badges and to the text colour
+of values (`['value' => …, 'color' => …]`).
+
+**Row background:** With "Badge display: Row background" the Badge column shows
+no dot but colours the background of the whole row. The column itself is then
+not shown, only in the detail view. Important rows are marked without making the
+table colourful:
+
+| Column | Value | Substitute |
+|---|---|---|
+| alarm | 0 | #E53935 |
+| alarm | 1 | #FDD835 |
+| alarm | 2 | #1E88E540 |
+
+Rows without a value in the column stay neutral. The text keeps the colour of
+the theme if it is readable on the row colour, otherwise it becomes black or
+white. If several Badge columns use this display, the first one that gives the
+row a colour wins; this sets priorities, e.g. alarm before warning. Sorting and
+summaries work with the value as usual.
 
 To show the same value as a dot and as text, create two columns, e.g. `dot`
 (Badge) and `state` (Integer with substitute `0` → "Open"), and send the value
@@ -146,7 +182,9 @@ three digits, e.g. `192.168.001.010`.
   the table fits. If it still does not fit, text columns wrap. As a last resort
   the table scrolls horizontally.
 - **Detail view:** A click on a row shows all columns except those with
-  "Never", including hidden ones. A click on a merged cell does nothing.
+  "Never", including hidden ones. A click on a merged cell does nothing. If the
+  cell or the row has a [click target](#12-click-targets), the target applies
+  instead of the detail view.
 - **Display:** lines (none, between rows, grid), column headers on/off, text for
   an empty table. A line is always drawn between groups.
 
@@ -187,6 +225,8 @@ a bool or an array with a font colour: `['value' => 100, 'color' => '#FB8C00']`.
 | `TABVI_BindVariable(int $InstanceID, string $Key, string $Column, int $VariableID, string $ChangedColumn): bool` | Binds a cell to a variable, see [Binding variables](#9-binding-variables) |
 | `TABVI_UnbindVariable(int $InstanceID, string $Key, string $Column): bool` | Ends the binding of this cell. `false` if there is none. |
 | `TABVI_GetBindings(int $InstanceID): array` | Returns all bindings |
+| `TABVI_SetTarget(int $InstanceID, string $Key, string $Column, int $TargetID): bool` | Sets the click target of a cell, with `$Column = ''` of the whole row; `0` removes it. See [click targets](#12-click-targets) |
+| `TABVI_GetTargets(int $InstanceID): array` | Returns all click targets (Key, Column, TargetID) |
 
 Keys are compared as text: `5` and `"5"` are the same row. The key value of an
 existing row stays as it is. Values without a
@@ -270,7 +310,8 @@ like to any other.
   sum of a Bool column are Integer. If the column type changes, the variable is
   created anew.
 - Values that do not fit the type and empty values do not count. Without values
-  the summary is 0 or false. For badges only numbers count, no colour codes.
+  the summary is 0 or false. For badges numbers count, and `true` as 1 and
+  `false` as 0; colour codes do not count.
 - Without a name the variable is called like column and function, e.g.
   "Status: Highest value", and can be renamed in the object tree. A name in the
   list is set on every apply.
@@ -297,8 +338,14 @@ removed. Values come without font colour; if only the colour changes, the value
 is still listed.
 
 The script may write to the table itself. These changes do not run it again,
-nor do changes other scripts make at exactly that time. The module waits until
-the script has finished, so it should be short.
+nor do changes other scripts make at exactly that time. If a bound variable
+changes while the script runs, however, nothing is lost: the script runs once
+more afterwards, with exactly these changes. The module waits until the script
+has finished, so it should be short.
+
+If the script writes back to a bound column, for example to turn `true`/`false`
+into a number, it should check `is_bool($change['new'])`. Then it reacts only to
+values of the variable and not to `null` when a row is removed.
 
 Example: counting switch-ons.
 
@@ -313,17 +360,70 @@ foreach (json_decode($_IPS['CHANGES'], true) as $change) {
 }
 ```
 
-## 12. Limits
+## 12. Click targets
+
+`TABVI_SetTarget` sets what a click on a cell does:
+
+- **Script** (or a link to a script): the module runs it. It gets
+  `$_IPS['TABVI_INSTANCE']` (the table), `$_IPS['TABVI_KEY']` (the key of the row)
+  and `$_IPS['TABVI_COLUMN']` (the clicked column).
+- **Any other object**, e.g. a variable or category: the tile opens it, only on
+  the device where it was clicked. A logged variable shows its history this way.
+
+With `$Column = ''` the target applies to the whole row, that is to all cells
+without a target of their own. Cells and rows with a target show a hover; there
+the click replaces the detail view. The row must exist. Its targets end with it
+(`DeleteRow`, `SetRows` without it, `Clear`). Targets on deleted objects do
+nothing.
+
+Example: a click on the status switches the light, a click on the rest of the
+row opens the history.
+
+```php
+// Initialization
+TABVI_SetRow($TableID, ['id' => 'kitchen', 'name' => 'Kitchen']);
+TABVI_BindVariable($TableID, 'kitchen', 'status', $LightID, 'since');
+TABVI_SetTarget($TableID, 'kitchen', 'status', $ToggleScriptID);
+TABVI_SetTarget($TableID, 'kitchen', '', $LightID);
+```
+
+```php
+// Script $ToggleScriptID
+$table = (int) $_IPS['TABVI_INSTANCE'];
+foreach (TABVI_GetBindings($table) as $binding) {
+    if ($binding['Key'] === $_IPS['TABVI_KEY'] && $binding['Column'] === $_IPS['TABVI_COLUMN']) {
+        RequestAction($binding['VariableID'], !GetValue($binding['VariableID']));
+    }
+}
+```
+
+The binding shows the new value without the script writing to the table.
+
+## 13. Limits
 
 - Meant for up to about 50 rows. Every change sends the whole table to the tile.
-- No search, no filter, no navigation to objects.
+- No search, no filter.
 
-## 13. Support
+## 14. Support
 
 This module is free of charge. Donations to support the author are gratefully
 accepted: PayPal to ueli.schweizer@cassanis.fr
 
-## 14. Changes
+## 15. Changes
+
+### 1.0 Build 9
+
+- Badge display "Row background": the Badge column colours the whole row and is
+  not shown itself. The text becomes black or white where needed.
+- Colour codes with opacity: `#RRGGBBAA` and `#RGBA`.
+- Click targets: `TABVI_SetTarget` and `TABVI_GetTargets`. A click on a cell or
+  row runs a script or opens an object.
+
+- Script on change: if a bound variable changes while the script runs, the
+  script runs once more with that change. Before, it was lost, e.g. when a door
+  and a motion detector switched almost at the same time.
+- Summaries of a Badge column count `true` as 1 and `false` as 0. Before, only
+  numbers counted, so "Highest value" was always 0 with `true`/`false`.
 
 ### 1.0 Build 8
 

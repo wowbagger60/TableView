@@ -44,7 +44,14 @@
 
         .tabvi td { padding: 6px 8px; white-space: nowrap; vertical-align: middle; cursor: pointer; }
         .tabvi td.tabvi-groupcell { cursor: default; }
+        /* Hover only where a click has a target; drawn over a coloured row as well. */
+        .tabvi td.tabvi-target:hover,
+        .tabvi tr.tabvi-rtarget:hover td:not(.tabvi-groupcell) {
+            background-image: linear-gradient(color-mix(in srgb, currentColor 12%, transparent), color-mix(in srgb, currentColor 12%, transparent));
+        }
         .tabvi td.tabvi-top { vertical-align: top; }
+        /* A merged group cell spans several rows: it keeps the tile colours instead of those of its first row. */
+        .tabvi tr[style] td.tabvi-groupcell { background-color: var(--card-color, #fff); color: var(--content-color, #000); }
         .tabvi.tabvi-wrap td.tabvi-str { white-space: normal; }
         .tabvi .tabvi-num { text-align: right; font-variant-numeric: tabular-nums; }
         .tabvi .tabvi-center { text-align: center; }
@@ -91,6 +98,7 @@
 </head>
 <body>
 <div class="tabvi" id="tabvi">
+    <div class="tabvi-probe" style="position: absolute; width: 0; height: 0; visibility: hidden; background: var(--card-color, #fff);"></div>
     <div class="tabvi-scroll"></div>
     <div class="tabvi-detail">
         <dl></dl>
@@ -103,7 +111,7 @@
     /*DATA*/
 
     (function () {
-        const COLOR = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
+        const COLOR = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
         const DISPLAY_IF_SPACE = 1, DISPLAY_NEVER = 2;
         const DATE = { day: '2-digit', month: '2-digit', year: 'numeric' }, TIME = { hour: '2-digit', minute: '2-digit' };
         const DATE_FORMATS = { Date: DATE, Time: TIME, DateTime: { ...DATE, ...TIME } };
@@ -117,6 +125,7 @@
         const root = document.getElementById('tabvi');
         const scroll = root.querySelector('.tabvi-scroll');
         const detail = root.querySelector('.tabvi-detail');
+        const probe = root.querySelector('.tabvi-probe');
         detail.querySelector('.tabvi-close').textContent = t('Close');
 
         const hidden = new Set();
@@ -218,6 +227,7 @@
                 if (!COLOR.test(c)) {
                     return fail(t('Invalid colour code'));
                 }
+                r.color = c;
                 r.html = '<span class="tabvi-dot" style="--dot:' + c + '"></span>';
                 r.detail = r.html + ' ' + esc(value);
                 return r;
@@ -245,6 +255,52 @@
             r.text = html;
             r.html = color ? '<span style="color:' + color + '">' + html + '</span>' : html;
             return r;
+        }
+
+        // ------------------------------------------------------------- row colours
+
+        // #RGB, #RGBA, #RRGGBB, #RRGGBBAA (checked by COLOR) as {r, g, b, a}.
+        function parseHex(c) {
+            let h = c.slice(1);
+            if (h.length <= 4) h = h.split('').map(x => x + x).join('');
+            const n = i => parseInt(h.slice(i, i + 2), 16);
+            return { r: n(0), g: n(2), b: n(4), a: h.length === 8 ? n(6) / 255 : 1 };
+        }
+
+        function parseRGB(c) {
+            const m = /rgba?\(([^)]+)\)/.exec(c || '');
+            if (!m) return null;
+            const p = m[1].split(/[ ,\/]+/).filter(Boolean).map(Number);
+            return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
+        }
+
+        // Relative luminance and contrast ratio as in WCAG.
+        function luminance(c) {
+            const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); };
+            return .2126 * f(c.r) + .7152 * f(c.g) + .0722 * f(c.b);
+        }
+        const contrast = (x, y) => { const a = luminance(x), b = luminance(y); return (Math.max(a, b) + .05) / (Math.min(a, b) + .05); };
+
+        // Text colour on a row background: the colour of the theme if it is
+        // readable on the colour as seen (mixed with the tile background),
+        // otherwise black or white, whichever contrasts more.
+        function textOn(color, card, text) {
+            const c = parseHex(color);
+            const seen = { r: c.r * c.a + card.r * (1 - c.a), g: c.g * c.a + card.g * (1 - c.a), b: c.b * c.a + card.b * (1 - c.a) };
+            if (text && contrast(text, seen) >= 4.5) return null;
+            const black = { r: 0, g: 0, b: 0 }, white = { r: 255, g: 255, b: 255 };
+            return contrast(black, seen) >= contrast(white, seen) ? '#000' : '#fff';
+        }
+
+        // ------------------------------------------------------------- targets
+
+        // Target per row key and column ('' = the whole row).
+        function targetMap() {
+            const map = {};
+            (data.Targets || []).forEach(x => {
+                (map[x.Key] = map[x.Key] || {})[x.Column] = { id: Number(x.TargetID), script: !!x.Script };
+            });
+            return map;
         }
 
         function compare(a, b) {
@@ -299,7 +355,12 @@
                 return;
             }
 
-            const cols = data.Columns.filter(c => c.Display !== DISPLAY_NEVER && !hidden.has(c.ID));
+            // Badge columns shown as row background are not drawn as columns.
+            const cols = data.Columns.filter(c => c.Display !== DISPLAY_NEVER && !c.Row && !hidden.has(c.ID));
+            const rowColumns = data.Columns.filter(c => c.Row);
+            const targets = targetMap();
+            const card = parseRGB(getComputedStyle(probe).backgroundColor) || { r: 255, g: 255, b: 255 };
+            const text = parseRGB(getComputedStyle(root).color);
             const align = c => c.Type === 'Badge' ? ' tabvi-center' : (c.Type === 'Integer' || c.Type === 'Float') ? ' tabvi-num' : '';
 
             // Grouping is hierarchical and merges only consecutive equal values.
@@ -336,7 +397,16 @@
             h += '<tbody>';
             rows.forEach((r, i) => {
                 const gstart = groups.length && i > 0 && span[i][groups[0].ID] !== 0;
-                h += '<tr data-i="' + i + '"' + (gstart ? ' class="tabvi-gstart"' : '') + '>';
+                const rowTargets = targets[r.key] || {};
+                let rcls = (gstart ? ' tabvi-gstart' : '') + (rowTargets[''] ? ' tabvi-rtarget' : '');
+                // The first row background column with a valid colour wins.
+                let style = '';
+                const marker = rowColumns.map(c => r.cells[c.ID]).find(x => x.color && !x.error);
+                if (marker) {
+                    const fg = textOn(marker.color, card, text);
+                    style = ' style="background-color:' + marker.color + (fg ? ';color:' + fg : '') + '"';
+                }
+                h += '<tr data-i="' + i + '"' + (rcls ? ' class="' + rcls.trim() + '"' : '') + style + '>';
                 cols.forEach((c, ci) => {
                     let rowspan = '', cls = align(c);
                     if (c.Group) {
@@ -349,7 +419,8 @@
                     if (c.Type === 'String') cls += ' tabvi-str';
                     if (c.Top) cls += ' tabvi-top';
                     if (ci === cols.length - 1) cls += ' tabvi-last';
-                    h += '<td' + rowspan + ' class="' + cls.trim() + '">' + r.cells[c.ID].html + '</td>';
+                    if (rowTargets[c.ID] && !cls.includes('tabvi-groupcell')) cls += ' tabvi-target';
+                    h += '<td' + rowspan + ' data-col="' + esc(c.ID) + '" class="' + cls.trim() + '">' + r.cells[c.ID].html + '</td>';
                 });
                 h += '</tr>';
             });
@@ -428,10 +499,20 @@
             const td = e.target.closest('td');
             if (!td || td.classList.contains('tabvi-groupcell')) return;
             const row = shown[Number(td.parentElement.dataset.i)];
-            if (row) {
-                detailKey = row.key;
-                renderDetail();
+            if (!row) return;
+            // A target of the cell, else of the row, takes the place of the detail view.
+            const own = targetMap()[row.key] || {};
+            const target = own[td.dataset.col] || own[''];
+            if (target) {
+                if (target.script) {
+                    if (typeof requestAction === 'function') requestAction('Click', JSON.stringify({ key: row.key, column: td.dataset.col }));
+                } else if (typeof openObject === 'function') {
+                    openObject(target.id);
+                }
+                return;
             }
+            detailKey = row.key;
+            renderDetail();
         });
 
         window.handleMessage = function (message) {

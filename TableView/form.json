@@ -165,6 +165,26 @@
                     "visible": false
                 },
                 {
+                    "caption": "Badge display",
+                    "name": "BadgeStyle",
+                    "width": "140px",
+                    "add": 0,
+                    "visible": false,
+                    "edit": {
+                        "type": "Select",
+                        "options": [
+                            {
+                                "caption": "Dot",
+                                "value": 0
+                            },
+                            {
+                                "caption": "Row background",
+                                "value": 1
+                            }
+                        ]
+                    }
+                },
+                {
                     "caption": "Sortable",
                     "name": "Sortable",
                     "width": "80px",
@@ -205,7 +225,7 @@
         },
         {
             "type": "Label",
-            "caption": "ID: unique name of the column; the rows use it as the name of the value. Exactly one column is the key. Badge shows a coloured dot: the value or its substitute must be a colour code like #43A047. Group merges equal values in consecutive rows."
+            "caption": "ID: unique name of the column; the rows use it as the name of the value. Exactly one column is the key. Badge shows a coloured dot or colours the background of the row (the column itself is then not shown): the value or its substitute must be a colour code like #43A047, or #43A04740 with opacity. Group merges equal values in consecutive rows."
         },
         {
             "type": "ExpansionPanel",
@@ -421,7 +441,7 @@
         },
         {
             "type": "Label",
-            "caption": "Script functions: TABVI_SetRows, TABVI_SetRow, TABVI_DeleteRow, TABVI_Clear, TABVI_GetRows, TABVI_BindVariable, TABVI_UnbindVariable, TABVI_GetBindings. See the documentation."
+            "caption": "Script functions: TABVI_SetRows, TABVI_SetRow, TABVI_DeleteRow, TABVI_Clear, TABVI_GetRows, TABVI_BindVariable, TABVI_UnbindVariable, TABVI_GetBindings, TABVI_SetTarget, TABVI_GetTargets. See the documentation."
         }
     ],
     "actions": [],

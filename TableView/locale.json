@@ -57,7 +57,7 @@
             "No substitute": "Kein Ersatzwert",
             "Invalid value for type": "Ungültiger Wert für Typ",
             "Invalid colour code": "Ungültiger Farbcode",
-            "ID: unique name of the column; the rows use it as the name of the value. Exactly one column is the key. Badge shows a coloured dot: the value or its substitute must be a colour code like #43A047. Group merges equal values in consecutive rows.": "ID: eindeutiger Name der Spalte; die Zeilen verwenden ihn als Name des Werts. Genau eine Spalte ist der Schlüssel. Badge zeigt einen farbigen Punkt: Der Wert oder sein Ersatzwert muss ein Farbcode wie #43A047 sein. Gruppieren verbindet gleiche Werte in aufeinanderfolgenden Zeilen.",
+            "ID: unique name of the column; the rows use it as the name of the value. Exactly one column is the key. Badge shows a coloured dot or colours the background of the row (the column itself is then not shown): the value or its substitute must be a colour code like #43A047, or #43A04740 with opacity. Group merges equal values in consecutive rows.": "ID: eindeutiger Name der Spalte; die Zeilen verwenden ihn als Name des Werts. Genau eine Spalte ist der Schlüssel. Badge zeigt einen farbigen Punkt oder färbt den Hintergrund der Zeile ein (die Spalte selbst wird dann nicht angezeigt): Der Wert oder sein Ersatzwert muss ein Farbcode wie #43A047 sein, oder #43A04740 mit Deckungsgrad. Gruppieren verbindet gleiche Werte in aufeinanderfolgenden Zeilen.",
             "Rows must be a list of rows.": "Die Zeilen müssen eine Liste von Zeilen sein.",
             "Each row must be an array of column IDs and valid values.": "Jede Zeile muss ein Array aus Spalten-IDs und gültigen Werten sein.",
             "The row must be an array of column IDs and valid values.": "Die Zeile muss ein Array aus Spalten-IDs und gültigen Werten sein.",
@@ -75,7 +75,7 @@
             "Time": "Zeit",
             "Date and time": "Datum und Zeit",
             "%d decimals": "%d Nachkommastellen",
-            "Script functions: TABVI_SetRows, TABVI_SetRow, TABVI_DeleteRow, TABVI_Clear, TABVI_GetRows, TABVI_BindVariable, TABVI_UnbindVariable, TABVI_GetBindings. See the documentation.": "Skriptfunktionen: TABVI_SetRows, TABVI_SetRow, TABVI_DeleteRow, TABVI_Clear, TABVI_GetRows, TABVI_BindVariable, TABVI_UnbindVariable, TABVI_GetBindings. Siehe Dokumentation.",
+            "Script functions: TABVI_SetRows, TABVI_SetRow, TABVI_DeleteRow, TABVI_Clear, TABVI_GetRows, TABVI_BindVariable, TABVI_UnbindVariable, TABVI_GetBindings, TABVI_SetTarget, TABVI_GetTargets. See the documentation.": "Skriptfunktionen: TABVI_SetRows, TABVI_SetRow, TABVI_DeleteRow, TABVI_Clear, TABVI_GetRows, TABVI_BindVariable, TABVI_UnbindVariable, TABVI_GetBindings, TABVI_SetTarget, TABVI_GetTargets. Siehe Dokumentation.",
             "Evaluation": "Auswertung",
             "Summaries (one status variable each)": "Kennzahlen (je eine Statusvariable)",
             "Function": "Funktion",
@@ -95,7 +95,13 @@
             "Summary %d: a String column has no summary": "Kennzahl %d: Eine String-Spalte hat keine Kennzahl",
             "Summary %d: invalid function": "Kennzahl %d: ungültige Funktion",
             "Summary %d: defined twice": "Kennzahl %d: ist doppelt",
-            "Runs once after each change of the rows. $_IPS['INSTANCE'] is the table, $_IPS['CHANGES'] a JSON list of the changed values (key, column, old, new, row). Changes the script makes itself do not run it again.": "Läuft nach jeder Änderung der Zeilen einmal. $_IPS['INSTANCE'] ist die Tabelle, $_IPS['CHANGES'] eine JSON-Liste der geänderten Werte (key, column, old, new, row). Änderungen, die das Skript selbst macht, lösen es nicht erneut aus."
+            "Runs once after each change of the rows. $_IPS['INSTANCE'] is the table, $_IPS['CHANGES'] a JSON list of the changed values (key, column, old, new, row). Changes the script makes itself do not run it again.": "Läuft nach jeder Änderung der Zeilen einmal. $_IPS['INSTANCE'] ist die Tabelle, $_IPS['CHANGES'] eine JSON-Liste der geänderten Werte (key, column, old, new, row). Änderungen, die das Skript selbst macht, lösen es nicht erneut aus.",
+            "Badge display": "Badge-Darstellung",
+            "Dot": "Punkt",
+            "Row background": "Zeilenhintergrund",
+            "The column does not exist.": "Die Spalte existiert nicht.",
+            "The row does not exist.": "Die Zeile existiert nicht.",
+            "The target object does not exist.": "Das Zielobjekt existiert nicht."
         },
         "fr": {
             "__language": "fr",
@@ -154,7 +160,7 @@
             "No substitute": "Aucun substitut",
             "Invalid value for type": "Valeur invalide pour le type",
             "Invalid colour code": "Code couleur invalide",
-            "ID: unique name of the column; the rows use it as the name of the value. Exactly one column is the key. Badge shows a coloured dot: the value or its substitute must be a colour code like #43A047. Group merges equal values in consecutive rows.": "ID : nom unique de la colonne ; les lignes l'utilisent comme nom de la valeur. Une seule colonne est la clé. Badge affiche un point coloré : la valeur ou son substitut doit être un code couleur comme #43A047. Grouper fusionne les valeurs identiques de lignes consécutives.",
+            "ID: unique name of the column; the rows use it as the name of the value. Exactly one column is the key. Badge shows a coloured dot or colours the background of the row (the column itself is then not shown): the value or its substitute must be a colour code like #43A047, or #43A04740 with opacity. Group merges equal values in consecutive rows.": "ID : nom unique de la colonne ; les lignes l'utilisent comme nom de la valeur. Une seule colonne est la clé. Badge affiche un point coloré ou colore le fond de la ligne (la colonne elle-même n'est alors pas affichée) : la valeur ou son substitut doit être un code couleur comme #43A047, ou #43A04740 avec opacité. Grouper fusionne les valeurs identiques de lignes consécutives.",
             "Rows must be a list of rows.": "Les lignes doivent être une liste de lignes.",
             "Each row must be an array of column IDs and valid values.": "Chaque ligne doit être un tableau d'ID de colonnes et de valeurs valides.",
             "The row must be an array of column IDs and valid values.": "La ligne doit être un tableau d'ID de colonnes et de valeurs valides.",
@@ -172,7 +178,7 @@
             "Time": "Heure",
             "Date and time": "Date et heure",
             "%d decimals": "%d décimales",
-            "Script functions: TABVI_SetRows, TABVI_SetRow, TABVI_DeleteRow, TABVI_Clear, TABVI_GetRows, TABVI_BindVariable, TABVI_UnbindVariable, TABVI_GetBindings. See the documentation.": "Fonctions de script : TABVI_SetRows, TABVI_SetRow, TABVI_DeleteRow, TABVI_Clear, TABVI_GetRows, TABVI_BindVariable, TABVI_UnbindVariable, TABVI_GetBindings. Voir la documentation.",
+            "Script functions: TABVI_SetRows, TABVI_SetRow, TABVI_DeleteRow, TABVI_Clear, TABVI_GetRows, TABVI_BindVariable, TABVI_UnbindVariable, TABVI_GetBindings, TABVI_SetTarget, TABVI_GetTargets. See the documentation.": "Fonctions de script : TABVI_SetRows, TABVI_SetRow, TABVI_DeleteRow, TABVI_Clear, TABVI_GetRows, TABVI_BindVariable, TABVI_UnbindVariable, TABVI_GetBindings, TABVI_SetTarget, TABVI_GetTargets. Voir la documentation.",
             "Evaluation": "Évaluation",
             "Summaries (one status variable each)": "Indicateurs (une variable d'état chacun)",
             "Function": "Fonction",
@@ -192,7 +198,13 @@
             "Summary %d: a String column has no summary": "Indicateur %d : une colonne String n'a pas d'indicateur",
             "Summary %d: invalid function": "Indicateur %d : fonction invalide",
             "Summary %d: defined twice": "Indicateur %d : défini deux fois",
-            "Runs once after each change of the rows. $_IPS['INSTANCE'] is the table, $_IPS['CHANGES'] a JSON list of the changed values (key, column, old, new, row). Changes the script makes itself do not run it again.": "S'exécute une fois après chaque changement des lignes. $_IPS['INSTANCE'] est le tableau, $_IPS['CHANGES'] une liste JSON des valeurs modifiées (key, column, old, new, row). Les changements faits par le script lui-même ne le relancent pas."
+            "Runs once after each change of the rows. $_IPS['INSTANCE'] is the table, $_IPS['CHANGES'] a JSON list of the changed values (key, column, old, new, row). Changes the script makes itself do not run it again.": "S'exécute une fois après chaque changement des lignes. $_IPS['INSTANCE'] est le tableau, $_IPS['CHANGES'] une liste JSON des valeurs modifiées (key, column, old, new, row). Les changements faits par le script lui-même ne le relancent pas.",
+            "Badge display": "Affichage du badge",
+            "Dot": "Point",
+            "Row background": "Fond de ligne",
+            "The column does not exist.": "La colonne n'existe pas.",
+            "The row does not exist.": "La ligne n'existe pas.",
+            "The target object does not exist.": "L'objet cible n'existe pas."
         }
     }
 }

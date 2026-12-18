@@ -19,6 +19,10 @@ function GetValue(int $id): mixed { return $GLOBALS['vars'][$id]['value']; }
 function IPS_GetVariable(int $id): array { return ['VariableChanged' => $GLOBALS['vars'][$id]['changed']]; }
 function IPS_ScriptExists(int $id): bool { return isset($GLOBALS['scripts'][$id]); }
 function IPS_RunScriptWaitEx(int $id, array $params): string { ($GLOBALS['scripts'][$id])($params); return ''; }
+function IPS_RunScriptEx(int $id, array $params): bool { $GLOBALS['started'][] = [$id, $params]; return true; }
+function IPS_ObjectExists(int $id): bool { return isset($GLOBALS['vars'][$id]) || isset($GLOBALS['scripts'][$id]) || isset($GLOBALS['links'][$id]) || isset($GLOBALS['objects'][$id]); }
+function IPS_LinkExists(int $id): bool { return isset($GLOBALS['links'][$id]); }
+function IPS_GetLink(int $id): array { return ['TargetID' => $GLOBALS['links'][$id]]; }
 function IPS_GetChildrenIDs(int $id): array { return array_keys(array_filter($GLOBALS['objects'], fn($o) => $o['parent'] === $id)); }
 function IPS_GetObject(int $id): array { return ['ObjectIdent' => $GLOBALS['objects'][$id]['ident']]; }
 function IPS_GetName(int $id): string { return $GLOBALS['objects'][$id]['name']; }
@@ -281,13 +285,14 @@ $d->ApplyChanges();
 check($d->applies === 1, 'complete columns are not stored again');
 $dform = json_decode($d->GetConfigurationForm(), true);
 $list = $find($dform['elements'], 'Columns');
-check(array_column(array_filter($list['columns'], fn($c) => ($c['visible'] ?? true) === false), 'name') === ['Prefix', 'Postfix', 'Format', 'Decimals'], 'type dependent columns hidden in the list');
+check(array_column(array_filter($list['columns'], fn($c) => ($c['visible'] ?? true) === false), 'name') === ['Prefix', 'Postfix', 'Format', 'Decimals', 'BadgeStyle'], 'type dependent columns hidden in the list');
 $dialog = function (string $code, $row) { $Columns = $row; return eval($code); };
 $visible = fn(array $e) => array_column(array_map(fn($x) => ['n' => $x['name'], 'v' => $x['visible'] ?? true], $e), 'v', 'n');
 $e = $dialog($list['form'], ['Type' => 'Integer']);
 check(!in_array('Details', array_column($e, 'name'), true) && $visible($e)['Format'] && !$visible($e)['Decimals'] && $visible($e)['Prefix'], 'Integer dialog: format, no decimals');
 $e = $dialog($list['form'], new ArrayObject(['Type' => 'Badge']));
-check(!$visible($e)['Format'] && !$visible($e)['Decimals'] && !$visible($e)['Prefix'], 'Badge dialog: no number settings');
+check(!$visible($e)['Format'] && !$visible($e)['Decimals'] && !$visible($e)['Prefix'] && $visible($e)['BadgeStyle'], 'Badge dialog: no number settings, badge display');
+check(!$dialog($list['form'], ['Type' => 'Float'])[array_search('BadgeStyle', array_column($e, 'name'))]['visible'], 'badge display only for Badge');
 $type = array_values(array_filter($e, fn($x) => $x['name'] === 'Type'))[0];
 check($type['onChange'] === "IPS_RequestAction(\$id, 'Dialog', \$Type);", 'type change reported to the module');
 $d->RequestAction('Dialog', 'Float');
@@ -329,6 +334,17 @@ check($obj('Summary_level_Max')['type'] === 2 && $var('Summary_level_Max') === 7
 $bad = instance(51, ['Columns' => $sensors, 'Summaries' => [['Column' => 'name', 'Function' => 'Max'], ['Column' => 'x', 'Function' => 'Max'],
     ['Column' => 'on', 'Function' => 'Avg'], ['Column' => 'on', 'Function' => 'Max'], ['Column' => 'on', 'Function' => 'Max']]]);
 check($bad->status === 201 && count($bad->log) === 4 && IPS_GetChildrenIDs(51) === [], 'String column, unknown column, function and duplicates reported');
+
+// Badge: true and false count as 1 and 0, colour codes not at all.
+$g = instance(52, ['Columns' => [column('id', 'String', ['Key' => true]), column('dot', 'Badge')],
+    'Summaries' => [['Column' => 'dot', 'Function' => 'Max'], ['Column' => 'dot', 'Function' => 'Count'], ['Column' => 'dot', 'Function' => 'Sum']]]);
+$gv = fn(string $f) => $GLOBALS['vars'][IPS_GetObjectIDByIdent('Summary_dot_' . $f, 52)]['value'];
+$g->SetRows([['id' => 'a', 'dot' => false], ['id' => 'b', 'dot' => '#43A047'], ['id' => 'c', 'dot' => false]]);
+check($gv('Max') === 0 && $gv('Count') === 0, 'Badge with false only: 0');
+$g->SetRow(['id' => 'c', 'dot' => true]);
+check($gv('Max') === 1 && $gv('Count') === 1 && $gv('Sum') === 1 && $GLOBALS['objects'][IPS_GetObjectIDByIdent('Summary_dot_Max', 52)]['type'] === 1, 'Badge: true counts as 1, Integer variable');
+$g->SetRow(['id' => 'b', 'dot' => 2]);
+check($gv('Max') === 2 && $gv('Count') === 2, 'Badge: numbers and true mixed');
 
 // ---------------------------------------------------------------- script on change
 $calls = [];
@@ -402,6 +418,37 @@ expectWarning(fn() => $b->BindVariable('700', 'on', 700, 'on'), false, 'value an
 expectWarning(fn() => $b->BindVariable('', 'on', 700, ''), false, 'empty key rejected');
 expectWarning(fn() => $b->BindVariable('700', 'on', 799, ''), false, 'unknown variable rejected');
 
+// Script on change with bindings: a bound variable that changes while the
+// script runs is not lost, it runs the script once more.
+$GLOBALS['vars'][710] = ['value' => false, 'changed' => 100];
+$GLOBALS['vars'][711] = ['value' => false, 'changed' => 100];
+$runs = [];
+$GLOBALS['scripts'][502] = function (array $ips) use (&$runs) {
+    $changes = json_decode($ips['CHANGES'], true);
+    $runs[] = array_map(fn($c) => $c['key'] . '.' . $c['column'] . '=' . json_encode($c['new']), $changes);
+    foreach ($changes as $c) {
+        if ($c['column'] === 'status' && is_bool($c['new'])) {
+            TableViewTest::$current->SetRow(['id' => $c['row']['id'], 'status' => (int) $c['new'] + $c['row']['inc']]);
+            if ($c['key'] === '710' && $c['new'] === true) { setVariable(711, true, 300); }   // second sensor meanwhile
+        }
+    }
+    $runs[] = 'end';
+};
+$e = instance(71, ['Columns' => [column('id', 'Integer', ['Key' => true]), column('status', 'Integer'), column('inc', 'Integer')]]);
+TableViewTest::$current = $e;
+$e->SetRows([['id' => 710, 'inc' => 2], ['id' => 711, 'inc' => 0]]);
+$e->BindVariable('710', 'status', 710, '');
+$e->BindVariable('711', 'status', 711, '');
+$e->properties['ChangeScript'] = 502;
+$e->ApplyChanges();
+$runs = [];
+setVariable(710, true, 200);
+check($runs === [['710.status=true'], 'end', ['711.status=true'], 'end'], 'change of a bound variable during the script runs it once more, afterwards');
+check(array_column($e->GetRows(), 'status') === [3, 1], 'both cells converted by the script');
+check(($e->buffers['ScriptRunning'] ?? '') === '' && ($e->buffers['PendingChanges'] ?? '') === '', 'nothing left pending');
+setVariable(710, false, 400);
+check(array_slice($runs, 4) === [['710.status=false'], 'end'] && $e->GetRows()[0]['status'] === 2, 'next change runs the script normally');
+
 // Restart: bindings survive, are registered again and catch up.
 $b->BindVariable('700', 'on', 700, 'since');
 $GLOBALS['vars'][700] = ['value' => true, 'changed' => 3000];
@@ -410,6 +457,55 @@ check(array_keys($restarted->messages) === [700] && $restarted->GetRows()[0]['on
 unset($GLOBALS['vars'][700]);
 $restarted->ApplyChanges();
 check($restarted->GetBindings() === [] && $restarted->messages === [], 'binding of a deleted variable dropped on apply');
+
+// ---------------------------------------------------------------- row background and targets
+$GLOBALS['started'] = [];
+$GLOBALS['links'] = [];
+$cols = [column('id', 'String', ['Key' => true]), column('name'), column('alarm', 'Badge', ['BadgeStyle' => 1]), column('dot', 'Badge')];
+$m = instance(80, ['Columns' => $cols, 'Substitutes' => [['Column' => 'alarm', 'Source' => 'true', 'Substitute' => '#E5393540']]]);
+check($m->status === 102, 'colour with opacity accepted as substitute');
+check(array_column(render($m)['Columns'], 'Row') === [false, false, true, false], 'row background reaches the tile');
+check(json_decode($m->properties['Columns'], true)[2]['Details'] === 'Row background' && json_decode($m->properties['Columns'], true)[1]['BadgeStyle'] === 0, 'badge display completed and summarized');
+check($m->SetRow(['id' => 'a', 'dot' => '#FFF8', 'name' => ['value' => 'x', 'color' => '#11223344']]), 'colour codes with opacity accepted in values');
+expectWarning(fn() => $m->SetRow(['id' => 'b', 'name' => ['value' => 'x', 'color' => '#12345']]), false, 'five digits are no colour code');
+$m->SetRow(['id' => 'b']);
+
+$GLOBALS['scripts'][800] = fn() => null;
+$GLOBALS['vars'][801] = ['value' => 1, 'changed' => 1];
+$GLOBALS['links'][802] = 800;
+$GLOBALS['links'][803] = 801;
+$renders = $m->renders;
+check($m->SetTarget('a', 'name', 801) && $m->SetTarget('a', '', 800) && $m->SetTarget('b', 'dot', 802), 'targets set for cell and row');
+check($m->renders === $renders + 3, 'each target change renders');
+check(render($m)['Targets'] === [
+    ['Key' => 'a', 'Column' => 'name', 'TargetID' => 801, 'Script' => false],
+    ['Key' => 'a', 'Column' => '', 'TargetID' => 800, 'Script' => true],
+    ['Key' => 'b', 'Column' => 'dot', 'TargetID' => 802, 'Script' => true]
+], 'targets reach the tile, links to scripts are scripts');
+check($m->SetTarget('a', 'name', 803) && count($m->GetTargets()) === 3 && $m->GetTargets()[2]['TargetID'] === 803, 'same cell replaces its target');
+expectWarning(fn() => $m->SetTarget('x', '', 800), false, 'target needs an existing row');
+expectWarning(fn() => $m->SetTarget('a', 'nope', 800), false, 'target needs a configured column');
+expectWarning(fn() => $m->SetTarget('a', '', 999), false, 'target object must exist');
+
+$m->RequestAction('Click', json_encode(['key' => 'a', 'column' => 'dot']));
+check($GLOBALS['started'] === [[800, ['TABVI_INSTANCE' => '80', 'TABVI_KEY' => 'a', 'TABVI_COLUMN' => 'dot']]], 'row target runs for a cell without own target');
+$m->RequestAction('Click', json_encode(['key' => 'a', 'column' => 'name']));
+check(count($GLOBALS['started']) === 1, 'own target of the cell wins; a variable is not run');
+$m->RequestAction('Click', json_encode(['key' => 'b', 'column' => 'dot']));
+check($GLOBALS['started'][1][0] === 800, 'link to a script runs the script');
+$m->RequestAction('Click', json_encode(['key' => 'b', 'column' => 'name']));
+$m->RequestAction('Click', 'garbage');
+check(count($GLOBALS['started']) === 2, 'no target, no run; malformed click ignored');
+
+unset($GLOBALS['vars'][801], $GLOBALS['links'][803]);
+check(count(render($m)['Targets']) === 3 && count($m->GetTargets()) === 3, 'stored targets kept');
+$m->RequestAction('Refresh', 0);
+check(array_column(render($m)['Targets'], 'TargetID') === [800, 802], 'deleted target objects not sent to the tile');
+check($m->SetTarget('a', '', 0) && count($m->GetTargets()) === 2, '0 removes a target');
+$m->DeleteRow('b');
+check(array_column($m->GetTargets(), 'Key') === ['a'] && render($m)['Targets'] === [], 'targets end with their row');
+$m->Clear();
+check($m->GetTargets() === [], 'clear ends all targets');
 
 // Every caption in form.json is translated.
 $locale = json_decode(file_get_contents(__DIR__ . '/../TableView/locale.json'), true)['translations'];

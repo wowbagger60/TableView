@@ -10,7 +10,7 @@ Status, IP und MAC, offene Fenster nach Raum oder Rollläden. Die Spalten werden
 in der Instanzkonfiguration definiert, die Zeilen von Scripts gefüllt oder
 direkt an Variablen gebunden.
 
-- Datentypen String, Integer, Float, Bool und Badge (farbiger Punkt)
+- Datentypen String, Integer, Float, Bool und Badge (farbiger Punkt oder eingefärbte Zeile)
 - Ersetzungen pro Spalte, z. B. `0` → «Online» oder `0` → `#E53935`
 - Gruppieren: gleiche Werte in aufeinanderfolgenden Zeilen werden verbunden
 - Standard-Sortierung über mehrere Spalten, Umsortieren per Klick
@@ -19,6 +19,7 @@ direkt an Variablen gebunden.
 - Zellen an Variablen binden: Sie folgen der Variable ohne Ereignisse
 - Kennzahlen als Statusvariablen (z. B. «mindestens ein Licht an») für die Alarmierung
 - Ein Skript bei jeder Änderung, mit alten und neuen Werten
+- Klickziele pro Zelle oder Zeile: Skript ausführen oder Objekt öffnen
 
 ## Inhaltsverzeichnis
 
@@ -33,9 +34,10 @@ direkt an Variablen gebunden.
 9. [Variablen binden](#9-variablen-binden)
 10. [Kennzahlen](#10-kennzahlen)
 11. [Skript bei Änderung](#11-skript-bei-änderung)
-12. [Grenzen](#12-grenzen)
-13. [Unterstützung](#13-unterstützung)
-14. [Änderungen](#14-änderungen)
+12. [Klickziele](#12-klickziele)
+13. [Grenzen](#13-grenzen)
+14. [Unterstützung](#14-unterstützung)
+15. [Änderungen](#15-änderungen)
 
 ## 1. Voraussetzungen
 
@@ -83,6 +85,7 @@ Reihenfolge.
 | Sortierbar | Ein Klick auf die Überschrift sortiert nach dieser Spalte |
 | Gruppieren | Gleiche Werte in aufeinanderfolgenden Zeilen werden zu einer Zelle verbunden |
 | Vertikal | Ausrichtung verbundener Zellen: Mitte oder Oben |
+| Badge-Darstellung | Nur für Badge: Punkt oder Zeilenhintergrund, siehe [Badges](#4-ersetzungen-und-badges) |
 
 Der Bearbeiten-Dialog zeigt nur die Einstellungen, die zum Typ passen. In der
 Liste fasst die Spalte «Details» Präfix, Suffix, Format und Nachkommastellen
@@ -116,6 +119,40 @@ Eine **Badge**-Spalte zeigt nur einen farbigen Punkt. Der Wert ist ein Farbcode
 
 Ohne Ersetzungen muss das Script den Farbcode selbst liefern. Wählen Sie Farben,
 die im hellen und im dunklen Theme gut sichtbar sind.
+
+**Deckungsgrad:** Ein Farbcode kann zwei weitere Stellen für den Deckungsgrad
+haben, von `00` (durchsichtig) bis `FF` (deckend): `#RRGGBBAA`, kurz `#RGBA`.
+Ohne diese Stellen ist die Farbe deckend, `#E53935` ist also dasselbe wie
+`#E53935FF`. Einige Werte:
+
+| Deckungsgrad | Stellen | Beispiel |
+|---|---|---|
+| 100 % | `FF` (oder weglassen) | `#E53935` |
+| 75 % | `C0` | `#E53935C0` |
+| 50 % | `80` | `#E5393580` |
+| 25 % | `40` | `#E5393540` |
+| 12 % | `20` | `#E5393520` |
+
+Eine teilweise durchsichtige Farbe mischt sich mit dem Hintergrund der Kachel und
+passt so im hellen wie im dunklen Theme. Das gilt für Badges und für die
+Schriftfarbe von Werten (`['value' => …, 'color' => …]`).
+
+**Zeilenhintergrund:** Mit «Badge-Darstellung: Zeilenhintergrund» zeigt die
+Badge-Spalte keinen Punkt, sondern färbt den Hintergrund der ganzen Zeile ein.
+Die Spalte selbst wird dann nicht angezeigt, nur in der Detailansicht. So werden
+wichtige Zeilen markiert, ohne dass die Tabelle bunt wird:
+
+| Spalte | Wert | Ersatzwert |
+|---|---|---|
+| alarm | 0 | #E53935 |
+| alarm | 1 | #FDD835 |
+| alarm | 2 | #1E88E540 |
+
+Zeilen ohne Wert in der Spalte bleiben neutral. Die Schrift bleibt in der Farbe
+des Themes, wenn sie auf der Zeilenfarbe gut lesbar ist, sonst wird sie schwarz
+oder weiss. Haben mehrere Badge-Spalten diese Darstellung, gilt die erste, die
+für die Zeile eine Farbe liefert; so lassen sich Prioritäten setzen, z. B. Alarm
+vor Warnung. Sortierung und Kennzahlen arbeiten wie gewohnt mit dem Wert.
 
 Wer denselben Wert als Punkt und als Text zeigen will, legt zwei Spalten an,
 z. B. `dot` (Badge) und `state` (Integer mit Ersetzung `0` → «Offen»), und
@@ -152,7 +189,8 @@ Teile dreistellig sind, z. B. `192.168.001.010`.
   Textspalten um. Zuletzt scrollt die Tabelle waagrecht.
 - **Detailansicht:** Ein Klick auf eine Zeile zeigt alle Spalten ausser denen
   mit «Nie», auch die ausgeblendeten. Ein Klick auf eine verbundene Zelle bewirkt
-  nichts.
+  nichts. Hat die Zelle oder die Zeile ein [Klickziel](#12-klickziele), gilt das
+  Ziel statt der Detailansicht.
 - **Darstellung:** Linien (keine, zwischen Zeilen, Gitter),
   Spaltenüberschriften ein/aus, Text bei leerer Tabelle. Zwischen Gruppen wird
   immer eine Linie gezogen.
@@ -197,6 +235,8 @@ Zelle bleibt leer.
 | `TABVI_BindVariable(int $InstanceID, string $Key, string $Column, int $VariableID, string $ChangedColumn): bool` | Bindet eine Zelle an eine Variable, siehe [Variablen binden](#9-variablen-binden) |
 | `TABVI_UnbindVariable(int $InstanceID, string $Key, string $Column): bool` | Beendet die Bindung dieser Zelle. `false`, wenn es keine gibt. |
 | `TABVI_GetBindings(int $InstanceID): array` | Liefert alle Bindungen |
+| `TABVI_SetTarget(int $InstanceID, string $Key, string $Column, int $TargetID): bool` | Setzt das Klickziel einer Zelle, mit `$Column = ''` der ganzen Zeile; `0` entfernt es. Siehe [Klickziele](#12-klickziele) |
+| `TABVI_GetTargets(int $InstanceID): array` | Liefert alle Klickziele (Key, Column, TargetID) |
 
 Schlüssel werden als Text verglichen: `5` und `"5"` sind dieselbe Zeile. Der
 Schlüsselwert einer bestehenden Zeile bleibt, wie er ist.
@@ -285,7 +325,8 @@ Variable wie an jede andere.
   Summe einer Bool-Spalte sind Integer. Ändert sich der Typ der Spalte, wird die
   Variable neu angelegt.
 - Werte, die nicht zum Typ passen, und leere Werte zählen nicht. Ohne Werte ist
-  die Kennzahl 0 bzw. false. Bei Badges zählen nur Zahlen, keine Farbcodes.
+  die Kennzahl 0 bzw. false. Bei Badges zählen Zahlen sowie `true` als 1 und
+  `false` als 0, Farbcodes zählen nicht.
 - Ohne Namen heisst die Variable wie Spalte und Funktion, z. B. «Status:
   Höchster Wert», und kann im Objektbaum umbenannt werden. Ein Name in der Liste
   wird bei jedem Übernehmen gesetzt.
@@ -313,7 +354,15 @@ sich nur die Farbe, erscheint der Wert trotzdem in der Liste.
 
 Das Skript darf selbst in die Tabelle schreiben. Diese Änderungen lösen es nicht
 erneut aus, ebenso wenig Änderungen, die andere Skripte genau in dieser Zeit
-machen. Das Modul wartet, bis das Skript fertig ist; es sollte also kurz sein.
+machen. Ändert sich dagegen eine gebundene Variable, während das Skript läuft,
+geht das nicht verloren: Das Skript läuft danach noch einmal, mit genau diesen
+Änderungen. Das Modul wartet, bis das Skript fertig ist; es sollte also kurz
+sein.
+
+Schreibt das Skript in eine gebundene Spalte zurück, etwa um aus `true`/`false`
+eine Zahl zu machen, prüft es am besten mit `is_bool($change['new'])`. So
+reagiert es nur auf Werte der Variable und nicht auf `null` beim Entfernen einer
+Zeile.
 
 Beispiel: Schaltvorgänge zählen.
 
@@ -328,18 +377,73 @@ foreach (json_decode($_IPS['CHANGES'], true) as $change) {
 }
 ```
 
-## 12. Grenzen
+## 12. Klickziele
+
+`TABVI_SetTarget` legt fest, was ein Klick auf eine Zelle bewirkt:
+
+- **Skript** (oder Link auf ein Skript): Das Modul führt es aus. Es erhält
+  `$_IPS['TABVI_INSTANCE']` (die Tabelle), `$_IPS['TABVI_KEY']` (der Schlüssel der
+  Zeile) und `$_IPS['TABVI_COLUMN']` (die angeklickte Spalte).
+- **Jedes andere Objekt**, z. B. eine Variable oder Kategorie: Die Kachel öffnet
+  es, nur auf dem Gerät, auf dem geklickt wurde. Eine geloggte Variable zeigt so
+  ihren Verlauf.
+
+Mit `$Column = ''` gilt das Ziel für die ganze Zeile, also für alle Zellen ohne
+eigenes Ziel. Zellen und Zeilen mit Ziel zeigen beim Darüberfahren einen
+Hover; der Klick ersetzt dort die Detailansicht. Die Zeile muss bestehen. Ihre
+Ziele enden mit ihr (`DeleteRow`, `SetRows` ohne sie, `Clear`). Ziele auf
+gelöschte Objekte bewirken nichts.
+
+Beispiel: Ein Klick auf den Status schaltet das Licht, ein Klick auf die übrige
+Zeile öffnet den Verlauf.
+
+```php
+// Initialisierung
+TABVI_SetRow($TableID, ['id' => 'kueche', 'name' => 'Küche']);
+TABVI_BindVariable($TableID, 'kueche', 'status', $LightID, 'since');
+TABVI_SetTarget($TableID, 'kueche', 'status', $ToggleScriptID);
+TABVI_SetTarget($TableID, 'kueche', '', $LightID);
+```
+
+```php
+// Skript $ToggleScriptID
+$table = (int) $_IPS['TABVI_INSTANCE'];
+foreach (TABVI_GetBindings($table) as $binding) {
+    if ($binding['Key'] === $_IPS['TABVI_KEY'] && $binding['Column'] === $_IPS['TABVI_COLUMN']) {
+        RequestAction($binding['VariableID'], !GetValue($binding['VariableID']));
+    }
+}
+```
+
+Die Bindung zeigt den neuen Wert, ohne dass das Skript in die Tabelle schreibt.
+
+## 13. Grenzen
 
 - Gedacht für bis zu etwa 50 Zeilen. Jede Änderung schickt die ganze Tabelle an
   die Kachel.
-- Keine Suche, kein Filter, keine Navigation zu Objekten.
+- Keine Suche, kein Filter.
 
-## 13. Unterstützung
+## 14. Unterstützung
 
 Dieses Modul ist kostenlos. Schenkungen als Unterstützung für den Autor werden
 gerne angenommen: PayPal an ueli.schweizer@cassanis.fr
 
-## 14. Änderungen
+## 15. Änderungen
+
+### 1.0 Build 9
+
+- Badge-Darstellung «Zeilenhintergrund»: Die Badge-Spalte färbt die ganze Zeile
+  ein und wird selbst nicht angezeigt. Die Schrift wird bei Bedarf schwarz oder
+  weiss.
+- Farbcodes mit Deckungsgrad: `#RRGGBBAA` und `#RGBA`.
+- Klickziele: `TABVI_SetTarget` und `TABVI_GetTargets`. Ein Klick auf eine Zelle
+  oder Zeile führt ein Skript aus oder öffnet ein Objekt.
+
+- Skript bei Änderung: Ändert sich eine gebundene Variable, während das Skript
+  läuft, läuft es danach noch einmal mit dieser Änderung. Bisher ging sie
+  verloren, z. B. wenn Tür und Bewegungsmelder fast gleichzeitig schalteten.
+- Kennzahlen einer Badge-Spalte zählen `true` als 1 und `false` als 0. Bisher
+  zählten nur Zahlen, «Höchster Wert» war bei `true`/`false` immer 0.
 
 ### 1.0 Build 8
 

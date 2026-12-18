@@ -17,7 +17,11 @@ class TableView extends IPSModuleStrict
     private const STATUS_ACTIVE = 102;
     private const STATUS_INVALID_CONFIGURATION = 201;
 
-    private const COLOR_PATTERN = '/^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/';
+    // #RGB and #RRGGBB, with alpha #RGBA and #RRGGBBAA.
+    private const COLOR_PATTERN = '/^#([0-9A-Fa-f]{3,4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/';
+
+    private const BADGE_DOT = 0;
+    private const BADGE_ROW = 1;
 
     // ------------------------------------------------------------------
     // Lifecycle
@@ -41,6 +45,7 @@ class TableView extends IPSModuleStrict
 
         $this->RegisterAttributeString('Rows', '[]');
         $this->RegisterAttributeString('Bindings', '[]');
+        $this->RegisterAttributeString('Targets', '[]');
 
         $this->ConfigureVisualization();
     }
@@ -109,6 +114,10 @@ class TableView extends IPSModuleStrict
         switch ($Ident) {
             case 'Refresh':
                 $this->Render(true);
+                break;
+
+            case 'Click':
+                $this->HandleClick((string) $Value);
                 break;
 
             case 'UpdateColumnOptions':
@@ -190,7 +199,7 @@ class TableView extends IPSModuleStrict
         }
 
         $result = $this->ModifyRows(fn(array $current): array => $rows);
-        $this->PruneBindings();
+        $this->PruneRowData();
         $this->WarnUnusedColumns($rows);
         return $result;
     }
@@ -234,7 +243,7 @@ class TableView extends IPSModuleStrict
             $found = count($remaining) !== count($rows);
             return $remaining;
         });
-        $this->PruneBindings();
+        $this->PruneRowData();
 
         return $found;
     }
@@ -242,7 +251,7 @@ class TableView extends IPSModuleStrict
     public function Clear(): void
     {
         $this->ModifyRows(fn(array $rows): array => []);
-        $this->PruneBindings();
+        $this->PruneRowData();
     }
 
     public function GetRows(): array
@@ -304,11 +313,60 @@ class TableView extends IPSModuleStrict
         return $this->LoadBindings();
     }
 
+    /**
+     * Sets what a click on the cell $Column of the row $Key does; with $Column
+     * '' a click anywhere in the row, unless the cell has its own target.
+     * A script (or a link to one) is run with TABVI_INSTANCE, TABVI_KEY and
+     * TABVI_COLUMN; any other object is opened on the clicking client.
+     * $TargetID 0 or 1 removes the target. The target ends with the row.
+     */
+    public function SetTarget(string $Key, string $Column, int $TargetID): bool
+    {
+        $config = $this->ReadConfiguration();
+        if ($config === null) {
+            return $this->ReportError('The column configuration is invalid.');
+        }
+        $Key = trim($Key);
+        $Column = trim($Column);
+        if ($Column !== '' && !in_array($Column, array_column($config['Columns'], 'ID'), true)) {
+            return $this->ReportError('The column does not exist.');
+        }
+        $keyField = $config['KeyField'];
+        $exists = false;
+        foreach ($this->LoadRows() as $row) {
+            if ($this->KeyValue($row, $keyField) === $Key) {
+                $exists = true;
+                break;
+            }
+        }
+        if (!$exists) {
+            return $this->ReportError('The row does not exist.');
+        }
+        if ($TargetID > 1 && !IPS_ObjectExists($TargetID)) {
+            return $this->ReportError('The target object does not exist.');
+        }
+
+        $targets = array_values(array_filter($this->LoadTargets(),
+            fn(array $target): bool => $target['Key'] !== $Key || $target['Column'] !== $Column));
+        if ($TargetID > 1) {
+            $targets[] = ['Key' => $Key, 'Column' => $Column, 'TargetID' => $TargetID];
+        }
+        $this->SaveTargets($targets);
+        $this->Render(false);
+        return true;
+    }
+
+    /** All targets: Key, Column ('' for the whole row), TargetID. */
+    public function GetTargets(): array
+    {
+        return $this->LoadTargets();
+    }
+
     // ------------------------------------------------------------------
     // Rows
     // ------------------------------------------------------------------
 
-    private function ModifyRows(callable $Change): bool
+    private function ModifyRows(callable $Change, bool $FromBinding = false): bool
     {
         if (!IPS_SemaphoreEnter('TABVI.Rows.' . $this->InstanceID, 5000)) {
             throw new RuntimeException($this->Translate('The table is busy. Please retry.'));
@@ -328,7 +386,7 @@ class TableView extends IPSModuleStrict
         $this->Render(false);
         if ($changed) {
             $this->UpdateSummaries();
-            $this->RunChangeScript($old, $rows);
+            $this->RunChangeScript($old, $rows, $FromBinding);
         }
         return true;
     }
@@ -371,14 +429,16 @@ class TableView extends IPSModuleStrict
     // ------------------------------------------------------------------
 
     /**
-     * Runs the script on change once with all changed values. Changes made
-     * while it runs, by the script itself or meanwhile by others, do not run
-     * it again.
+     * Runs the script on change once with all changed values. Changes the
+     * script makes itself do not run it again; neither do changes by other
+     * scripts made while it runs. Changes of bound variables made meanwhile
+     * are collected and given to the script in a further run, because the
+     * script itself never writes through a binding.
      */
-    private function RunChangeScript(array $Old, array $New): void
+    private function RunChangeScript(array $Old, array $New, bool $FromBinding): void
     {
         $script = $this->ReadPropertyInteger('ChangeScript');
-        if ($script <= 0 || $this->GetBuffer('ScriptRunning') === '1' || !IPS_ScriptExists($script)) {
+        if ($script <= 0 || !IPS_ScriptExists($script)) {
             return;
         }
         $key = $this->KeyField();
@@ -390,11 +450,43 @@ class TableView extends IPSModuleStrict
             return;
         }
 
-        $this->SetBuffer('ScriptRunning', '1');
+        $lock = 'TABVI.Script.' . $this->InstanceID;
+        if (!IPS_SemaphoreEnter($lock, 5000)) {
+            return;
+        }
+        $running = $this->GetBuffer('ScriptRunning') === '1';
+        if ($running && $FromBinding) {
+            $pending = json_decode($this->GetBuffer('PendingChanges'), true);
+            $this->SetBuffer('PendingChanges', $this->EncodeJSON(array_merge(is_array($pending) ? $pending : [], $changes)));
+        }
+        if (!$running) {
+            $this->SetBuffer('ScriptRunning', '1');
+        }
+        IPS_SemaphoreLeave($lock);
+        if ($running) {
+            return;
+        }
+
         try {
-            IPS_RunScriptWaitEx($script, ['INSTANCE' => $this->InstanceID, 'CHANGES' => $this->EncodeJSON($changes)]);
+            while ($changes !== []) {
+                IPS_RunScriptWaitEx($script, ['INSTANCE' => $this->InstanceID, 'CHANGES' => $this->EncodeJSON($changes)]);
+
+                // Collected changes run the script once more; checked and
+                // cleared under the lock, so none is lost in between.
+                IPS_SemaphoreEnter($lock, 5000);
+                $pending = json_decode($this->GetBuffer('PendingChanges'), true);
+                $changes = is_array($pending) ? $pending : [];
+                $this->SetBuffer('PendingChanges', '');
+                if ($changes === []) {
+                    $this->SetBuffer('ScriptRunning', '');
+                }
+                IPS_SemaphoreLeave($lock);
+            }
         } finally {
-            $this->SetBuffer('ScriptRunning', '');
+            if ($changes !== []) {
+                $this->SetBuffer('ScriptRunning', '');
+                $this->SetBuffer('PendingChanges', '');
+            }
         }
     }
 
@@ -502,22 +594,98 @@ class TableView extends IPSModuleStrict
                 $rows = $this->MergeRow($rows, $keyField, $key, $values, $Create ? $newKey : null);
             }
             return $rows;
-        });
+        }, true);
     }
 
-    /** Ends the bindings of rows that no longer exist. */
-    private function PruneBindings(): void
+    /** Ends the bindings and targets of rows that no longer exist. */
+    private function PruneRowData(): void
     {
         $bindings = $this->LoadBindings();
-        if ($bindings === []) {
+        $targets = $this->LoadTargets();
+        if ($bindings === [] && $targets === []) {
             return;
         }
         $rows = $this->LoadRows();
         $key = $rows === [] ? null : $this->KeyField();
         $keys = $key === null ? [] : array_map(fn(array $row): ?string => $this->KeyValue($row, $key), $rows);
-        $remaining = array_values(array_filter($bindings, fn(array $binding): bool => in_array($binding['Key'], $keys, true)));
+        $exists = fn(array $entry): bool => in_array($entry['Key'], $keys, true);
+
+        $remaining = array_values(array_filter($bindings, $exists));
         if (count($remaining) !== count($bindings)) {
             $this->SaveBindings($remaining);
+        }
+        $remaining = array_values(array_filter($targets, $exists));
+        if (count($remaining) !== count($targets)) {
+            $this->SaveTargets($remaining);
+            $this->Render(false);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Targets
+    // ------------------------------------------------------------------
+
+    private function LoadTargets(): array
+    {
+        $targets = json_decode($this->ReadAttributeString('Targets'), true);
+        return is_array($targets) && array_is_list($targets) ? $targets : [];
+    }
+
+    private function SaveTargets(array $Targets): void
+    {
+        $json = $this->EncodeJSON($Targets);
+        if ($json !== $this->ReadAttributeString('Targets')) {
+            $this->WriteAttributeString('Targets', $json);
+        }
+    }
+
+    /** Target of a cell: its own, else the one of the row; 0 if none. */
+    private function FindTarget(string $Key, string $Column): int
+    {
+        $row = 0;
+        foreach ($this->LoadTargets() as $target) {
+            if ($target['Key'] !== $Key) {
+                continue;
+            }
+            if ($target['Column'] === $Column && $Column !== '') {
+                return $target['TargetID'];
+            }
+            if ($target['Column'] === '') {
+                $row = $target['TargetID'];
+            }
+        }
+        return $row;
+    }
+
+    /** Script to run for a target: the script itself or the one a link points to; 0 otherwise. */
+    private function ResolveScriptTarget(int $ID): int
+    {
+        if ($ID <= 1 || !IPS_ObjectExists($ID)) {
+            return 0;
+        }
+        if (IPS_LinkExists($ID)) {
+            $ID = (int) IPS_GetLink($ID)['TargetID'];
+        }
+        return ($ID > 1 && IPS_ScriptExists($ID)) ? $ID : 0;
+    }
+
+    /**
+     * Click on a cell whose target is a script. Other targets are opened by
+     * the tile itself, on the clicking client only.
+     */
+    private function HandleClick(string $Value): void
+    {
+        $click = json_decode($Value, true);
+        if (!is_array($click) || !is_string($click['key'] ?? null) || !is_string($click['column'] ?? null)) {
+            return;
+        }
+        $script = $this->ResolveScriptTarget($this->FindTarget($click['key'], $click['column']));
+        if ($script > 0) {
+            IPS_RunScriptEx($script, [
+                'TABVI_INSTANCE' => (string) $this->InstanceID,
+                'TABVI_KEY'      => $click['key'],
+                'TABVI_COLUMN'   => $click['column']
+            ]);
         }
     }
 
@@ -569,8 +737,8 @@ class TableView extends IPSModuleStrict
     /**
      * Highest and lowest value: for Bool "at least one true" and "all true".
      * Sum: for Bool the number of true. Count: values that are true or not 0.
-     * Values that do not fit the type are skipped; without values the result
-     * is 0 or false.
+     * In a Badge column true counts as 1 and false as 0. Values that do not
+     * fit the type are skipped; without values the result is 0 or false.
      */
     private function SummaryValue(array $Summary, array $Rows): bool|int|float
     {
@@ -578,6 +746,9 @@ class TableView extends IPSModuleStrict
         $values = [];
         foreach ($Rows as $row) {
             $value = $this->Plain($row[$Summary['Column']] ?? null);
+            if ($Summary['ColumnType'] === 'Badge' && is_bool($value)) {
+                $value = (int) $value;
+            }
             if ($bool ? is_bool($value) : (is_int($value) || is_float($value))) {
                 $values[] = $value;
             }
@@ -748,7 +919,8 @@ class TableView extends IPSModuleStrict
                 'Format'   => $type === 'Integer' && in_array($entry['Format'] ?? '', self::FORMATS, true) ? $entry['Format'] : 'Number',
                 'Sortable' => (bool) ($entry['Sortable'] ?? true),
                 'Group'    => (bool) ($entry['Group'] ?? false),
-                'Top'      => (int) ($entry['VAlign'] ?? 0) === 1
+                'Top'      => (int) ($entry['VAlign'] ?? 0) === 1,
+                'Row'      => $type === 'Badge' && (int) ($entry['BadgeStyle'] ?? self::BADGE_DOT) === self::BADGE_ROW
             ];
         }
 
@@ -875,7 +1047,7 @@ class TableView extends IPSModuleStrict
         return [
             'ID' => $ID, 'Caption' => $Caption, 'Type' => $Type, 'Key' => $Key,
             'Display' => $Display, 'Prefix' => '', 'Postfix' => '', 'Format' => 'Number', 'Decimals' => 0,
-            'Sortable' => true, 'Group' => false, 'VAlign' => 0, 'Details' => ''
+            'Sortable' => true, 'Group' => false, 'VAlign' => 0, 'BadgeStyle' => self::BADGE_DOT, 'Details' => ''
         ];
     }
 
@@ -883,6 +1055,7 @@ class TableView extends IPSModuleStrict
     private function CompleteColumn(array $Column): array
     {
         $Column['Format'] = in_array($Column['Format'] ?? '', self::FORMATS, true) ? $Column['Format'] : 'Number';
+        $Column['BadgeStyle'] = (int) ($Column['BadgeStyle'] ?? self::BADGE_DOT) === self::BADGE_ROW ? self::BADGE_ROW : self::BADGE_DOT;
         $Column['Details'] = $this->Details($Column);
         return $Column;
     }
@@ -895,6 +1068,9 @@ class TableView extends IPSModuleStrict
         $parts = [];
         if ($visible['Format'] && ($Column['Format'] ?? 'Number') !== 'Number') {
             $parts[] = $this->Translate(['Date' => 'Date', 'Time' => 'Time', 'DateTime' => 'Date and time'][$Column['Format']] ?? 'Number');
+        }
+        if ($visible['BadgeStyle'] && (int) ($Column['BadgeStyle'] ?? 0) === self::BADGE_ROW) {
+            $parts[] = $this->Translate('Row background');
         }
         if ($visible['Decimals']) {
             $parts[] = sprintf($this->Translate('%d decimals'), (int) ($Column['Decimals'] ?? 0));
@@ -924,7 +1100,8 @@ class TableView extends IPSModuleStrict
             'Columns'    => [],
             'Substitutes' => (object) [],
             'Sorting'    => [],
-            'Rows'       => []
+            'Rows'       => [],
+            'Targets'    => []
         ];
         if ($config === null) {
             return $data;
@@ -936,6 +1113,12 @@ class TableView extends IPSModuleStrict
         $data['Sorting'] = $config['Sorting'];
         foreach ($this->LoadRows() as $row) {
             $data['Rows'][] = (object) array_intersect_key($row, array_flip($fields));
+        }
+        // Deleted target objects are left out; scripts are run by the module.
+        foreach ($this->LoadTargets() as $target) {
+            if (IPS_ObjectExists($target['TargetID'])) {
+                $data['Targets'][] = $target + ['Script' => $this->ResolveScriptTarget($target['TargetID']) > 0];
+            }
         }
 
         return $data;
@@ -991,7 +1174,8 @@ class TableView extends IPSModuleStrict
             'Prefix'   => $affixes,
             'Postfix'  => $affixes,
             'Format'   => $Type === 'Integer',
-            'Decimals' => $Type === 'Float'
+            'Decimals' => $Type === 'Float',
+            'BadgeStyle' => $Type === 'Badge'
         ];
     }
 
