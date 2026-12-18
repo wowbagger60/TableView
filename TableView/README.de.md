@@ -7,7 +7,8 @@ Präfix: `TABVI`.
 
 TableView zeigt eine Tabelle in einer Kachel, zum Beispiel Netzwerkgeräte mit
 Status, IP und MAC, offene Fenster nach Raum oder Rollläden. Die Spalten werden
-in der Instanzkonfiguration definiert, die Zeilen von Scripts gefüllt.
+in der Instanzkonfiguration definiert, die Zeilen von Scripts gefüllt oder
+direkt an Variablen gebunden.
 
 - Datentypen String, Integer, Float, Bool und Badge (farbiger Punkt)
 - Ersetzungen pro Spalte, z. B. `0` → «Online» oder `0` → `#E53935`
@@ -15,6 +16,9 @@ in der Instanzkonfiguration definiert, die Zeilen von Scripts gefüllt.
 - Standard-Sortierung über mehrere Spalten, Umsortieren per Klick
 - Spalten nur anzeigen, wenn Platz ist; Detailansicht mit allen Spalten
 - Fehlerhafte Werte werden in der Tabelle markiert
+- Zellen an Variablen binden: Sie folgen der Variable ohne Ereignisse
+- Kennzahlen als Statusvariablen (z. B. «mindestens ein Licht an») für die Alarmierung
+- Ein Skript bei jeder Änderung, mit alten und neuen Werten
 
 ## Inhaltsverzeichnis
 
@@ -26,9 +30,12 @@ in der Instanzkonfiguration definiert, die Zeilen von Scripts gefüllt.
 6. [Kachel](#6-kachel)
 7. [Fehlerhafte Werte](#7-fehlerhafte-werte)
 8. [PHP-API](#8-php-api)
-9. [Grenzen](#9-grenzen)
-10. [Unterstützung](#10-unterstützung)
-11. [Änderungen](#11-änderungen)
+9. [Variablen binden](#9-variablen-binden)
+10. [Kennzahlen](#10-kennzahlen)
+11. [Skript bei Änderung](#11-skript-bei-änderung)
+12. [Grenzen](#12-grenzen)
+13. [Unterstützung](#13-unterstützung)
+14. [Änderungen](#14-änderungen)
 
 ## 1. Voraussetzungen
 
@@ -187,8 +194,12 @@ Zelle bleibt leer.
 | `TABVI_DeleteRow(int $InstanceID, string $Key): bool` | Entfernt die Zeile mit diesem Schlüssel. `false`, wenn es keine gibt. |
 | `TABVI_Clear(int $InstanceID): void` | Entfernt alle Zeilen |
 | `TABVI_GetRows(int $InstanceID): array` | Liefert alle Zeilen |
+| `TABVI_BindVariable(int $InstanceID, string $Key, string $Column, int $VariableID, string $ChangedColumn): bool` | Bindet eine Zelle an eine Variable, siehe [Variablen binden](#9-variablen-binden) |
+| `TABVI_UnbindVariable(int $InstanceID, string $Key, string $Column): bool` | Beendet die Bindung dieser Zelle. `false`, wenn es keine gibt. |
+| `TABVI_GetBindings(int $InstanceID): array` | Liefert alle Bindungen |
 
-Schlüssel werden als Text verglichen: `5` und `"5"` sind dieselbe Zeile.
+Schlüssel werden als Text verglichen: `5` und `"5"` sind dieselbe Zeile. Der
+Schlüsselwert einer bestehenden Zeile bleibt, wie er ist.
 Werte ohne Spalte werden gespeichert, aber nicht angezeigt. Die Zeilen bleiben
 bei einem Neustart erhalten.
 
@@ -214,18 +225,128 @@ TABVI_SetRow($TableID, ['id' => 'wz.ost', 'zustand' => 1, 'seit' => null]);
 TABVI_DeleteRow($TableID, 'wz.ost');
 ```
 
-## 9. Grenzen
+## 9. Variablen binden
+
+Statt für jede Variable ein Ereignis mit Skript anzulegen, wird die Zelle an die
+Variable gebunden. Das Modul schreibt den aktuellen Wert sofort hinein und
+danach bei jeder Änderung.
+
+```php
+TABVI_BindVariable($TableID, $Key, $Column, $VariableID, $ChangedColumn);
+```
+
+- `$Key`: Schlüssel der Zeile, als Text. Gibt es die Zeile nicht, wird sie
+  angelegt.
+- `$Column`: Spalte, die den Wert der Variable erhält.
+- `$ChangedColumn`: Spalte, die den Zeitpunkt der letzten Änderung erhält
+  (Unix-Zeitstempel, passt zu einer Integer-Spalte mit Format «Datum und
+  Zeit»), oder `''`.
+
+Der Wert wird unverändert übernommen; für Texte wie «Offen» sind die
+Ersetzungen da. Eine Bindung endet mit ihrer Zeile (`TABVI_DeleteRow`,
+`TABVI_SetRows` ohne diese Zeile, `TABVI_Clear`), mit der Variable oder mit
+`TABVI_UnbindVariable`. Dieselbe Zelle neu binden ersetzt die alte Bindung.
+Bindungen bleiben bei einem Neustart erhalten; Änderungen in der Zwischenzeit
+werden beim Start nachgeholt.
+
+Die Tabelle wird so einmal von einem Initialisierungs-Skript aufgebaut, das man
+nur bei Änderungen an der Liste wieder ausführt:
+
+```php
+$TableID = 12345;
+
+$lights = [
+    ['id' => 11111, 'room' => 'Küche', 'name' => 'Decke'],
+    ['id' => 22222, 'room' => 'Büro',  'name' => 'Stehlampe']
+];
+
+TABVI_SetRows($TableID, $lights);
+foreach ($lights as $light) {
+    TABVI_BindVariable($TableID, (string) $light['id'], 'status', $light['id'], 'since');
+}
+```
+
+## 10. Kennzahlen
+
+Im Bereich «Auswertung» legt die Liste «Kennzahlen» Statusvariablen unter der
+Instanz an. Das Modul rechnet sie nach jeder Änderung nach und schreibt sie nur,
+wenn sich der Wert ändert. Für die Alarmierung hängt man ein Ereignis an diese
+Variable wie an jede andere.
+
+| Funktion | Integer, Float, Badge | Bool |
+|---|---|---|
+| Höchster Wert | Maximum | mindestens einer wahr |
+| Tiefster Wert | Minimum | alle wahr |
+| Summe | Summe | Anzahl wahr |
+| Anzahl (wahr bzw. ≠ 0) | Anzahl Werte ≠ 0 | Anzahl wahr |
+
+- Die Variable hat den Typ der Spalte (Bool, Integer, Float); Anzahl und die
+  Summe einer Bool-Spalte sind Integer. Ändert sich der Typ der Spalte, wird die
+  Variable neu angelegt.
+- Werte, die nicht zum Typ passen, und leere Werte zählen nicht. Ohne Werte ist
+  die Kennzahl 0 bzw. false. Bei Badges zählen nur Zahlen, keine Farbcodes.
+- Ohne Namen heisst die Variable wie Spalte und Funktion, z. B. «Status:
+  Höchster Wert», und kann im Objektbaum umbenannt werden. Ein Name in der Liste
+  wird bei jedem Übernehmen gesetzt.
+- Die Reihenfolge der Liste kann geändert werden, ohne dass die Variablen neu
+  angelegt werden. Wer die Spalten-ID ändert, bekommt eine neue Variable.
+- Eine String-Spalte hat keine Kennzahl.
+
+## 11. Skript bei Änderung
+
+Im Bereich «Auswertung» kann ein Skript gewählt werden. Es läuft nach jeder
+Änderung der Zeilen einmal, egal ob sie von `TABVI_SetRow`, `TABVI_SetRows`,
+`TABVI_DeleteRow`, `TABVI_Clear` oder einer gebundenen Variable kommt. Die
+Kennzahlen sind dann schon nachgeführt.
+
+| `$_IPS` | Inhalt |
+|---|---|
+| `INSTANCE` | ID der TableView-Instanz |
+| `CHANGES` | JSON-Liste der geänderten Werte: `key`, `column`, `old`, `new` |
+
+Bei einer neuen Zeile ist `old` `null`, bei einer entfernten Zeile `new`. Die
+Werte kommen ohne Schriftfarbe; ändert sich nur die Farbe, erscheint der Wert
+trotzdem in der Liste.
+
+Das Skript darf selbst in die Tabelle schreiben. Diese Änderungen lösen es nicht
+erneut aus, ebenso wenig Änderungen, die andere Skripte genau in dieser Zeit
+machen. Das Modul wartet, bis das Skript fertig ist; es sollte also kurz sein.
+
+Beispiel: Schaltvorgänge zählen.
+
+```php
+<?php
+$TableID = (int) $_IPS['INSTANCE'];
+foreach (json_decode($_IPS['CHANGES'], true) as $change) {
+    if ($change['column'] === 'status' && $change['old'] === false && $change['new'] === true) {
+        $row = array_values(array_filter(TABVI_GetRows($TableID), fn($r) => (string) $r['id'] === $change['key']))[0];
+        TABVI_SetRow($TableID, ['id' => $row['id'], 'count' => ($row['count'] ?? 0) + 1]);
+    }
+}
+```
+
+## 12. Grenzen
 
 - Gedacht für bis zu etwa 50 Zeilen. Jede Änderung schickt die ganze Tabelle an
   die Kachel.
 - Keine Suche, kein Filter, keine Navigation zu Objekten.
 
-## 10. Unterstützung
+## 13. Unterstützung
 
 Dieses Modul ist kostenlos. Schenkungen als Unterstützung für den Autor werden
 gerne angenommen: PayPal an ueli.schweizer@cassanis.fr
 
-## 11. Änderungen
+## 14. Änderungen
+
+### 1.0 Build 7
+
+- `TABVI_BindVariable` bindet eine Zelle an eine Variable; sie folgt ihr ohne
+  Ereignis. Dazu `TABVI_UnbindVariable` und `TABVI_GetBindings`.
+- Kennzahlen: höchster und tiefster Wert, Summe oder Anzahl einer Spalte als
+  Statusvariable, z. B. für die Alarmierung.
+- Skript bei Änderung: läuft nach jeder Änderung einmal, mit alten und neuen
+  Werten. Was es selbst schreibt, löst es nicht erneut aus.
+- `TABVI_SetRow` lässt den Schlüsselwert einer bestehenden Zeile unverändert.
 
 ### 1.0 Build 6
 

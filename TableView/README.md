@@ -7,7 +7,8 @@ Prefix: `TABVI`.
 
 TableView shows a table in a tile, for example network devices with status, IP
 and MAC, open windows by room or shutters. The columns are defined in the
-instance configuration, the rows are filled by scripts.
+instance configuration, the rows are filled by scripts or bound directly to
+variables.
 
 - Data types String, Integer, Float, Bool and Badge (coloured dot)
 - Substitutes per column, e.g. `0` → "Online" or `0` → `#E53935`
@@ -15,6 +16,9 @@ instance configuration, the rows are filled by scripts.
 - Default sorting by several columns, re-sorting by click
 - Columns shown only if there is space; detail view with all columns
 - Invalid values are marked in the table
+- Bind cells to variables: they follow the variable without events
+- Summaries as status variables (e.g. "at least one light on") for alarms
+- A script on every change, with old and new values
 
 ## Contents
 
@@ -26,9 +30,12 @@ instance configuration, the rows are filled by scripts.
 6. [Tile](#6-tile)
 7. [Invalid values](#7-invalid-values)
 8. [PHP API](#8-php-api)
-9. [Limits](#9-limits)
-10. [Support](#10-support)
-11. [Changes](#11-changes)
+9. [Binding variables](#9-binding-variables)
+10. [Summaries](#10-summaries)
+11. [Script on change](#11-script-on-change)
+12. [Limits](#12-limits)
+13. [Support](#13-support)
+14. [Changes](#14-changes)
 
 ## 1. Requirements
 
@@ -177,8 +184,12 @@ a bool or an array with a font colour: `['value' => 100, 'color' => '#FB8C00']`.
 | `TABVI_DeleteRow(int $InstanceID, string $Key): bool` | Removes the row with this key. `false` if there is none. |
 | `TABVI_Clear(int $InstanceID): void` | Removes all rows |
 | `TABVI_GetRows(int $InstanceID): array` | Returns all rows |
+| `TABVI_BindVariable(int $InstanceID, string $Key, string $Column, int $VariableID, string $ChangedColumn): bool` | Binds a cell to a variable, see [Binding variables](#9-binding-variables) |
+| `TABVI_UnbindVariable(int $InstanceID, string $Key, string $Column): bool` | Ends the binding of this cell. `false` if there is none. |
+| `TABVI_GetBindings(int $InstanceID): array` | Returns all bindings |
 
-Keys are compared as text: `5` and `"5"` are the same row. Values without a
+Keys are compared as text: `5` and `"5"` are the same row. The key value of an
+existing row stays as it is. Values without a
 column are stored but not shown. The rows survive a restart.
 
 Example open windows:
@@ -203,17 +214,122 @@ TABVI_SetRow($TableID, ['id' => 'lr.east', 'state' => 1, 'since' => null]);
 TABVI_DeleteRow($TableID, 'lr.east');
 ```
 
-## 9. Limits
+## 9. Binding variables
+
+Instead of an event with a script for every variable, the cell is bound to the
+variable. The module writes the current value at once and then on every change.
+
+```php
+TABVI_BindVariable($TableID, $Key, $Column, $VariableID, $ChangedColumn);
+```
+
+- `$Key`: key of the row, as text. A missing row is created.
+- `$Column`: column that gets the value of the variable.
+- `$ChangedColumn`: column that gets the time of the last change (Unix
+  timestamp, fits an Integer column with format "Date and time"), or `''`.
+
+The value is taken as it is; substitutes turn it into texts like "Open". A
+binding ends with its row (`TABVI_DeleteRow`, `TABVI_SetRows` without the row,
+`TABVI_Clear`), with the variable or with `TABVI_UnbindVariable`. Binding the
+same cell again replaces the old binding. Bindings survive a restart; changes in
+the meantime are caught up at start.
+
+So the table is built once by an initialization script that only needs to run
+again when the list changes:
+
+```php
+$TableID = 12345;
+
+$lights = [
+    ['id' => 11111, 'room' => 'Kitchen', 'name' => 'Ceiling'],
+    ['id' => 22222, 'room' => 'Office',  'name' => 'Floor lamp']
+];
+
+TABVI_SetRows($TableID, $lights);
+foreach ($lights as $light) {
+    TABVI_BindVariable($TableID, (string) $light['id'], 'status', $light['id'], 'since');
+}
+```
+
+## 10. Summaries
+
+In the "Evaluation" section, the list "Summaries" creates status variables
+below the instance. The module recalculates them after every change and writes
+them only when the value changes. For alarms, attach an event to the variable
+like to any other.
+
+| Function | Integer, Float, Badge | Bool |
+|---|---|---|
+| Highest value | maximum | at least one true |
+| Lowest value | minimum | all true |
+| Sum | sum | number of true |
+| Count (true or not 0) | number of values not 0 | number of true |
+
+- The variable has the type of the column (Bool, Integer, Float); Count and the
+  sum of a Bool column are Integer. If the column type changes, the variable is
+  created anew.
+- Values that do not fit the type and empty values do not count. Without values
+  the summary is 0 or false. For badges only numbers count, no colour codes.
+- Without a name the variable is called like column and function, e.g.
+  "Status: Highest value", and can be renamed in the object tree. A name in the
+  list is set on every apply.
+- The order of the list can change without the variables being created anew.
+  Changing the column ID gives a new variable.
+- A String column has no summary.
+
+## 11. Script on change
+
+In the "Evaluation" section a script can be chosen. It runs once after every
+change of the rows, whether it comes from `TABVI_SetRow`, `TABVI_SetRows`,
+`TABVI_DeleteRow`, `TABVI_Clear` or a bound variable. The summaries are already
+updated by then.
+
+| `$_IPS` | Content |
+|---|---|
+| `INSTANCE` | ID of the TableView instance |
+| `CHANGES` | JSON list of the changed values: `key`, `column`, `old`, `new` |
+
+For a new row `old` is `null`, for a removed row `new`. Values come without
+font colour; if only the colour changes, the value is still listed.
+
+The script may write to the table itself. These changes do not run it again,
+nor do changes other scripts make at exactly that time. The module waits until
+the script has finished, so it should be short.
+
+Example: counting switch-ons.
+
+```php
+<?php
+$TableID = (int) $_IPS['INSTANCE'];
+foreach (json_decode($_IPS['CHANGES'], true) as $change) {
+    if ($change['column'] === 'status' && $change['old'] === false && $change['new'] === true) {
+        $row = array_values(array_filter(TABVI_GetRows($TableID), fn($r) => (string) $r['id'] === $change['key']))[0];
+        TABVI_SetRow($TableID, ['id' => $row['id'], 'count' => ($row['count'] ?? 0) + 1]);
+    }
+}
+```
+
+## 12. Limits
 
 - Meant for up to about 50 rows. Every change sends the whole table to the tile.
 - No search, no filter, no navigation to objects.
 
-## 10. Support
+## 13. Support
 
 This module is free of charge. Donations to support the author are gratefully
 accepted: PayPal to ueli.schweizer@cassanis.fr
 
-## 11. Changes
+## 14. Changes
+
+### 1.0 Build 7
+
+- `TABVI_BindVariable` binds a cell to a variable; it follows the variable
+  without an event. Also `TABVI_UnbindVariable` and `TABVI_GetBindings`.
+- Summaries: highest and lowest value, sum or count of a column as a status
+  variable, e.g. for alarms.
+- Script on change: runs once after every change, with old and new values.
+  What it writes itself does not run it again.
+- `TABVI_SetRow` keeps the key value of an existing row.
 
 ### 1.0 Build 6
 

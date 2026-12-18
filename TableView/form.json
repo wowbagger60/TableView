@@ -308,6 +308,83 @@
         },
         {
             "type": "ExpansionPanel",
+            "caption": "Evaluation",
+            "items": [
+                {
+                    "type": "List",
+                    "name": "Summaries",
+                    "caption": "Summaries (one status variable each)",
+                    "rowCount": 5,
+                    "add": true,
+                    "delete": true,
+                    "changeOrder": true,
+                    "columns": [
+                        {
+                            "caption": "Column",
+                            "name": "Column",
+                            "width": "160px",
+                            "add": "",
+                            "edit": {
+                                "type": "Select",
+                                "options": []
+                            }
+                        },
+                        {
+                            "caption": "Function",
+                            "name": "Function",
+                            "width": "200px",
+                            "add": "Max",
+                            "edit": {
+                                "type": "Select",
+                                "options": [
+                                    {
+                                        "caption": "Highest value",
+                                        "value": "Max"
+                                    },
+                                    {
+                                        "caption": "Lowest value",
+                                        "value": "Min"
+                                    },
+                                    {
+                                        "caption": "Sum",
+                                        "value": "Sum"
+                                    },
+                                    {
+                                        "caption": "Count (true or not 0)",
+                                        "value": "Count"
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "caption": "Name of the variable",
+                            "name": "Name",
+                            "width": "auto",
+                            "add": "",
+                            "edit": {
+                                "type": "ValidationTextBox"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "type": "Label",
+                    "caption": "For Bool, the highest value means at least one true, the lowest value all true, the sum the number of true. Without a name the variable is called like column and function and can be renamed in the object tree."
+                },
+                {
+                    "type": "SelectScript",
+                    "name": "ChangeScript",
+                    "caption": "Script on change",
+                    "width": "400px"
+                },
+                {
+                    "type": "Label",
+                    "caption": "Runs once after each change of the rows. $_IPS['INSTANCE'] is the table, $_IPS['CHANGES'] a JSON list of the changed values (key, column, old, new). Changes the script makes itself do not run it again."
+                }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
             "caption": "Display",
             "items": [
                 {
@@ -344,7 +421,7 @@
         },
         {
             "type": "Label",
-            "caption": "Script functions: TABVI_SetRows, TABVI_SetRow, TABVI_DeleteRow, TABVI_Clear, TABVI_GetRows. See the documentation."
+            "caption": "Script functions: TABVI_SetRows, TABVI_SetRow, TABVI_DeleteRow, TABVI_Clear, TABVI_GetRows, TABVI_BindVariable, TABVI_UnbindVariable, TABVI_GetBindings. See the documentation."
         }
     ],
     "actions": [],

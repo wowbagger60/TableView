@@ -7,6 +7,8 @@ class TableView extends IPSModuleStrict
     private const TYPES = ['String', 'Integer', 'Float', 'Bool', 'Badge'];
     private const KEY_TYPES = ['String', 'Integer'];
     private const FORMATS = ['Number', 'Date', 'Time', 'DateTime'];
+    private const FUNCTIONS = ['Max' => 'Highest value', 'Min' => 'Lowest value', 'Sum' => 'Sum', 'Count' => 'Count'];
+    private const SUMMARY_PREFIX = 'Summary_';
 
     private const DISPLAY_ALWAYS = 0;
     private const DISPLAY_IF_SPACE = 1;
@@ -34,8 +36,11 @@ class TableView extends IPSModuleStrict
         $this->RegisterPropertyInteger('Borders', 1);
         $this->RegisterPropertyBoolean('ShowHeader', true);
         $this->RegisterPropertyString('EmptyText', $this->Translate('No entries'));
+        $this->RegisterPropertyString('Summaries', '[]');
+        $this->RegisterPropertyInteger('ChangeScript', 0);
 
         $this->RegisterAttributeString('Rows', '[]');
+        $this->RegisterAttributeString('Bindings', '[]');
 
         $this->ConfigureVisualization();
     }
@@ -57,13 +62,46 @@ class TableView extends IPSModuleStrict
         $this->ConfigureVisualization();
 
         $problems = [];
-        $this->ReadConfiguration($problems);
+        $config = $this->ReadConfiguration($problems);
         foreach ($problems as $problem) {
             $this->LogMessage($problem, KL_WARNING);
         }
+        $script = $this->ReadPropertyInteger('ChangeScript');
+        if ($script > 0 && !IPS_ScriptExists($script)) {
+            $this->LogMessage($this->Translate('The script on change does not exist'), KL_WARNING);
+        }
         $this->SetStatus($problems === [] ? self::STATUS_ACTIVE : self::STATUS_INVALID_CONFIGURATION);
 
+        // Bindings of deleted variables end; the others are registered again
+        // and catch up on changes made while the instance was not running.
+        $bindings = array_values(array_filter($this->LoadBindings(), fn(array $binding): bool => IPS_VariableExists($binding['VariableID'])));
+        $this->SaveBindings($bindings);
+
+        if ($config !== null) {
+            $this->MaintainSummaries($config['Summaries']);
+            if ($bindings !== []) {
+                $this->ApplyBindings($bindings, false);
+            }
+            $this->UpdateSummaries();
+        }
+
         $this->Render(true);
+    }
+
+    public function MessageSink(int $TimeStamp, int $SenderID, int $Message, array $Data): void
+    {
+        $bindings = $this->LoadBindings();
+        if ($Message === VM_DELETE) {
+            $this->SaveBindings(array_values(array_filter($bindings, fn(array $binding): bool => $binding['VariableID'] !== $SenderID)));
+            return;
+        }
+        if ($Message !== VM_UPDATE || !($Data[1] ?? false)) {
+            return;
+        }
+        $affected = array_values(array_filter($bindings, fn(array $binding): bool => $binding['VariableID'] === $SenderID));
+        if ($affected !== [] && $this->KeyField() !== null) {
+            $this->ApplyBindings($affected, false);
+        }
     }
 
     public function RequestAction(string $Ident, mixed $Value): void
@@ -152,6 +190,7 @@ class TableView extends IPSModuleStrict
         }
 
         $result = $this->ModifyRows(fn(array $current): array => $rows);
+        $this->PruneBindings();
         $this->WarnUnusedColumns($rows);
         return $result;
     }
@@ -176,24 +215,9 @@ class TableView extends IPSModuleStrict
             return $this->ReportError('The row needs a value in the key field.');
         }
 
-        return $this->ModifyRows(function (array $rows) use ($row, $key, $value): array {
-            foreach ($rows as &$existing) {
-                if ($this->KeyValue($existing, $key) === $value) {
-                    foreach ($row as $field => $fieldValue) {
-                        if ($fieldValue === null) {
-                            unset($existing[$field]);
-                        } else {
-                            $existing[$field] = $fieldValue;
-                        }
-                    }
-                    return $rows;
-                }
-            }
-            unset($existing);
-
-            $rows[] = array_filter($row, fn(mixed $fieldValue): bool => $fieldValue !== null);
-            return $rows;
-        });
+        $newKey = $row[$key];
+        unset($row[$key]);
+        return $this->ModifyRows(fn(array $rows): array => $this->MergeRow($rows, $key, $value, $row, $newKey));
     }
 
     /** Removes the row with this key. Returns false if there is none. */
@@ -210,6 +234,7 @@ class TableView extends IPSModuleStrict
             $found = count($remaining) !== count($rows);
             return $remaining;
         });
+        $this->PruneBindings();
 
         return $found;
     }
@@ -217,11 +242,66 @@ class TableView extends IPSModuleStrict
     public function Clear(): void
     {
         $this->ModifyRows(fn(array $rows): array => []);
+        $this->PruneBindings();
     }
 
     public function GetRows(): array
     {
         return $this->LoadRows();
+    }
+
+    /**
+     * Shows the value of a variable in the cell $Column of the row $Key and
+     * keeps it current. $ChangedColumn, if not empty, gets the time of the
+     * last change as Unix timestamp. A missing row is created. The binding
+     * ends with the row (DeleteRow, SetRows without it, Clear), with the
+     * variable or with UnbindVariable.
+     */
+    public function BindVariable(string $Key, string $Column, int $VariableID, string $ChangedColumn): bool
+    {
+        $key = $this->KeyField();
+        if ($key === null) {
+            return $this->ReportError('The column configuration is invalid.');
+        }
+        $Key = trim($Key);
+        $Column = trim($Column);
+        $ChangedColumn = trim($ChangedColumn);
+        if ($Key === '' || $Column === '') {
+            return $this->ReportError('Key and column must not be empty.');
+        }
+        if ($Column === $key || $ChangedColumn === $key || $Column === $ChangedColumn) {
+            return $this->ReportError('The key column cannot be bound, and the two columns must differ.');
+        }
+        if (!IPS_VariableExists($VariableID)) {
+            return $this->ReportError('The variable does not exist.');
+        }
+
+        $binding = ['Key' => $Key, 'Column' => $Column, 'VariableID' => $VariableID, 'ChangedColumn' => $ChangedColumn];
+        $bindings = array_values(array_filter($this->LoadBindings(),
+            fn(array $existing): bool => $existing['Key'] !== $Key || $existing['Column'] !== $Column));
+        $bindings[] = $binding;
+        $this->SaveBindings($bindings);
+        $this->ApplyBindings([$binding], true);
+        return true;
+    }
+
+    /** Ends the binding of this cell. Returns false if there is none. */
+    public function UnbindVariable(string $Key, string $Column): bool
+    {
+        $bindings = $this->LoadBindings();
+        $remaining = array_values(array_filter($bindings,
+            fn(array $binding): bool => $binding['Key'] !== trim($Key) || $binding['Column'] !== trim($Column)));
+        if (count($remaining) === count($bindings)) {
+            return false;
+        }
+        $this->SaveBindings($remaining);
+        return true;
+    }
+
+    /** All bindings: Key, Column, VariableID, ChangedColumn. */
+    public function GetBindings(): array
+    {
+        return $this->LoadBindings();
     }
 
     // ------------------------------------------------------------------
@@ -234,9 +314,11 @@ class TableView extends IPSModuleStrict
             throw new RuntimeException($this->Translate('The table is busy. Please retry.'));
         }
         try {
-            $rows = $Change($this->LoadRows());
-            $json = $this->EncodeJSON(array_values($rows));
-            if ($json !== $this->ReadAttributeString('Rows')) {
+            $old = $this->LoadRows();
+            $rows = array_values($Change($old));
+            $json = $this->EncodeJSON($rows);
+            $changed = $json !== $this->ReadAttributeString('Rows');
+            if ($changed) {
                 $this->WriteAttributeString('Rows', $json);
             }
         } finally {
@@ -244,7 +326,268 @@ class TableView extends IPSModuleStrict
         }
 
         $this->Render(false);
+        if ($changed) {
+            $this->UpdateSummaries();
+            $this->RunChangeScript($old, $rows);
+        }
         return true;
+    }
+
+    /**
+     * Changes the given values of the row with key $Key: null removes a
+     * value. A missing row is added with $NewKey in the key field, unless
+     * $NewKey is null. The key value of an existing row stays as it is.
+     */
+    private function MergeRow(array $Rows, string $KeyField, string $Key, array $Values, mixed $NewKey): array
+    {
+        foreach ($Rows as &$existing) {
+            if ($this->KeyValue($existing, $KeyField) === $Key) {
+                foreach ($Values as $field => $value) {
+                    if ($value === null) {
+                        unset($existing[$field]);
+                    } else {
+                        $existing[$field] = $value;
+                    }
+                }
+                return $Rows;
+            }
+        }
+        unset($existing);
+
+        if ($NewKey !== null) {
+            $Rows[] = [$KeyField => $NewKey] + array_filter($Values, fn(mixed $value): bool => $value !== null);
+        }
+        return $Rows;
+    }
+
+    /** Value without its colour. */
+    private function Plain(mixed $Value): mixed
+    {
+        return is_array($Value) ? ($Value['value'] ?? null) : $Value;
+    }
+
+    // ------------------------------------------------------------------
+    // Script on change
+    // ------------------------------------------------------------------
+
+    /**
+     * Runs the script on change once with all changed values. Changes made
+     * while it runs, by the script itself or meanwhile by others, do not run
+     * it again.
+     */
+    private function RunChangeScript(array $Old, array $New): void
+    {
+        $script = $this->ReadPropertyInteger('ChangeScript');
+        if ($script <= 0 || $this->GetBuffer('ScriptRunning') === '1' || !IPS_ScriptExists($script)) {
+            return;
+        }
+        $key = $this->KeyField();
+        if ($key === null) {
+            return;
+        }
+        $changes = $this->Changes($Old, $New, $key);
+        if ($changes === []) {
+            return;
+        }
+
+        $this->SetBuffer('ScriptRunning', '1');
+        try {
+            IPS_RunScriptWaitEx($script, ['INSTANCE' => $this->InstanceID, 'CHANGES' => $this->EncodeJSON($changes)]);
+        } finally {
+            $this->SetBuffer('ScriptRunning', '');
+        }
+    }
+
+    /** Changed values as a list of key, column, old and new value. */
+    private function Changes(array $Old, array $New, string $KeyField): array
+    {
+        $index = function (array $rows) use ($KeyField): array {
+            $indexed = [];
+            foreach ($rows as $row) {
+                $indexed['k' . $this->KeyValue($row, $KeyField)] = $row;
+            }
+            return $indexed;
+        };
+        $before = $index($Old);
+        $after = $index($New);
+
+        $changes = [];
+        foreach (array_keys($after + $before) as $k) {
+            $a = $before[$k] ?? [];
+            $b = $after[$k] ?? [];
+            foreach (array_keys($b + $a) as $field) {
+                if (($a[$field] ?? null) !== ($b[$field] ?? null)) {
+                    $changes[] = [
+                        'key'    => substr((string) $k, 1),
+                        'column' => (string) $field,
+                        'old'    => $this->Plain($a[$field] ?? null),
+                        'new'    => $this->Plain($b[$field] ?? null)
+                    ];
+                }
+            }
+        }
+        return $changes;
+    }
+
+    // ------------------------------------------------------------------
+    // Bound variables
+    // ------------------------------------------------------------------
+
+    private function LoadBindings(): array
+    {
+        $bindings = json_decode($this->ReadAttributeString('Bindings'), true);
+        return is_array($bindings) && array_is_list($bindings) ? $bindings : [];
+    }
+
+    /** Stores the bindings and registers exactly the bound variables. */
+    private function SaveBindings(array $Bindings): void
+    {
+        $json = $this->EncodeJSON($Bindings);
+        if ($json !== $this->ReadAttributeString('Bindings')) {
+            $this->WriteAttributeString('Bindings', $json);
+        }
+
+        $wanted = array_values(array_unique(array_column($Bindings, 'VariableID')));
+        $registered = $this->GetMessageList();
+        foreach ($registered as $sender => $messages) {
+            if (!in_array($sender, $wanted, true)) {
+                foreach ($messages as $message) {
+                    $this->UnregisterMessage($sender, $message);
+                }
+            }
+        }
+        foreach ($wanted as $variable) {
+            foreach ([VM_UPDATE, VM_DELETE] as $message) {
+                if (!in_array($message, $registered[$variable] ?? [], true)) {
+                    $this->RegisterMessage($variable, $message);
+                }
+            }
+        }
+    }
+
+    /** Writes the current values of the bound variables into the rows. */
+    private function ApplyBindings(array $Bindings, bool $Create): void
+    {
+        $config = $this->ReadConfiguration();
+        if ($config === null) {
+            return;
+        }
+        $keyField = $config['KeyField'];
+        $integerKey = false;
+        foreach ($config['Columns'] as $column) {
+            if ($column['ID'] === $keyField) {
+                $integerKey = $column['Type'] === 'Integer';
+            }
+        }
+
+        $this->ModifyRows(function (array $rows) use ($Bindings, $Create, $keyField, $integerKey): array {
+            foreach ($Bindings as $binding) {
+                $variable = $binding['VariableID'];
+                if (!IPS_VariableExists($variable)) {
+                    continue;
+                }
+                $values = [$binding['Column'] => GetValue($variable)];
+                if ($binding['ChangedColumn'] !== '') {
+                    $values[$binding['ChangedColumn']] = IPS_GetVariable($variable)['VariableChanged'];
+                }
+                $key = $binding['Key'];
+                $newKey = $integerKey && preg_match('/^-?\d+$/', $key) === 1 ? (int) $key : $key;
+                $rows = $this->MergeRow($rows, $keyField, $key, $values, $Create ? $newKey : null);
+            }
+            return $rows;
+        });
+    }
+
+    /** Ends the bindings of rows that no longer exist. */
+    private function PruneBindings(): void
+    {
+        $bindings = $this->LoadBindings();
+        if ($bindings === []) {
+            return;
+        }
+        $rows = $this->LoadRows();
+        $key = $rows === [] ? null : $this->KeyField();
+        $keys = $key === null ? [] : array_map(fn(array $row): ?string => $this->KeyValue($row, $key), $rows);
+        $remaining = array_values(array_filter($bindings, fn(array $binding): bool => in_array($binding['Key'], $keys, true)));
+        if (count($remaining) !== count($bindings)) {
+            $this->SaveBindings($remaining);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Summaries
+    // ------------------------------------------------------------------
+
+    /** Creates, renames and removes the summary variables. */
+    private function MaintainSummaries(array $Summaries): void
+    {
+        $active = [];
+        foreach ($Summaries as $position => $summary) {
+            $this->MaintainVariable($summary['Ident'], $summary['DefaultName'], $summary['VariableType'], '', $position + 1, true);
+            if ($summary['Name'] !== '') {
+                $id = $this->GetIDForIdent($summary['Ident']);
+                if (IPS_GetName($id) !== $summary['Name']) {
+                    IPS_SetName($id, $summary['Name']);
+                }
+            }
+            $active[] = $summary['Ident'];
+        }
+        foreach (IPS_GetChildrenIDs($this->InstanceID) as $child) {
+            $ident = IPS_GetObject($child)['ObjectIdent'];
+            if (str_starts_with($ident, self::SUMMARY_PREFIX) && !in_array($ident, $active, true)) {
+                $this->UnregisterVariable($ident);
+            }
+        }
+    }
+
+    /** Writes the summary variables whose value has changed. */
+    private function UpdateSummaries(): void
+    {
+        $config = $this->ReadConfiguration();
+        if ($config === null || $config['Summaries'] === []) {
+            return;
+        }
+        $rows = $this->LoadRows();
+        foreach ($config['Summaries'] as $summary) {
+            if (@IPS_GetObjectIDByIdent($summary['Ident'], $this->InstanceID) === false) {
+                continue;
+            }
+            $value = $this->SummaryValue($summary, $rows);
+            if ($this->GetValue($summary['Ident']) !== $value) {
+                $this->SetValue($summary['Ident'], $value);
+            }
+        }
+    }
+
+    /**
+     * Highest and lowest value: for Bool "at least one true" and "all true".
+     * Sum: for Bool the number of true. Count: values that are true or not 0.
+     * Values that do not fit the type are skipped; without values the result
+     * is 0 or false.
+     */
+    private function SummaryValue(array $Summary, array $Rows): bool|int|float
+    {
+        $bool = $Summary['ColumnType'] === 'Bool';
+        $values = [];
+        foreach ($Rows as $row) {
+            $value = $this->Plain($row[$Summary['Column']] ?? null);
+            if ($bool ? is_bool($value) : (is_int($value) || is_float($value))) {
+                $values[] = $value;
+            }
+        }
+
+        $result = match ($Summary['Function']) {
+            'Max'   => $bool ? in_array(true, $values, true) : ($values === [] ? 0 : max($values)),
+            'Min'   => $bool ? $values !== [] && !in_array(false, $values, true) : ($values === [] ? 0 : min($values)),
+            'Sum'   => $bool ? count(array_filter($values)) : array_sum($values),
+            'Count' => count(array_filter($values, fn(mixed $value): bool => $value === true || (!is_bool($value) && $value != 0)))
+        };
+
+        return match ($Summary['VariableType']) {
+            VARIABLETYPE_BOOLEAN => (bool) $result,
+            VARIABLETYPE_FLOAT   => (float) $result,
+            default              => (int) round((float) $result)
+        };
     }
 
     /**
@@ -452,6 +795,47 @@ class TableView extends IPSModuleStrict
             $sorting[] = ['Column' => $column, 'Descending' => (int) ($entry['Direction'] ?? 0) === 1];
         }
 
+        $summaries = [];
+        foreach ($this->ReadList('Summaries') as $index => $entry) {
+            $column = (string) ($entry['Column'] ?? '');
+            $function = (string) ($entry['Function'] ?? '');
+            if (!isset($columns[$column])) {
+                $Problems[] = sprintf($this->Translate('Summary %d: unknown column'), $index + 1);
+                continue;
+            }
+            $type = $columns[$column]['Type'];
+            if ($type === 'String') {
+                $Problems[] = sprintf($this->Translate('Summary %d: a String column has no summary'), $index + 1);
+                continue;
+            }
+            if (!isset(self::FUNCTIONS[$function])) {
+                $Problems[] = sprintf($this->Translate('Summary %d: invalid function'), $index + 1);
+                continue;
+            }
+            // The ident stays when the list is reordered, so events on the
+            // variable keep working.
+            $ident = self::SUMMARY_PREFIX . (preg_match('/^[A-Za-z0-9_]+$/', $column) === 1 ? $column : substr(md5($column), 0, 8)) . '_' . $function;
+            if (isset($summaries[$ident])) {
+                $Problems[] = sprintf($this->Translate('Summary %d: defined twice'), $index + 1);
+                continue;
+            }
+            $caption = $columns[$column]['Caption'] !== '' ? $columns[$column]['Caption'] : $column;
+            $summaries[$ident] = [
+                'Ident'        => $ident,
+                'Column'       => $column,
+                'ColumnType'   => $type,
+                'Function'     => $function,
+                'Name'         => trim((string) ($entry['Name'] ?? '')),
+                'DefaultName'  => $caption . ': ' . $this->Translate(self::FUNCTIONS[$function]),
+                'VariableType' => match (true) {
+                    $function === 'Count', $type === 'Bool' && $function === 'Sum' => VARIABLETYPE_INTEGER,
+                    $type === 'Bool'  => VARIABLETYPE_BOOLEAN,
+                    $type === 'Float' => VARIABLETYPE_FLOAT,
+                    default           => VARIABLETYPE_INTEGER
+                }
+            ];
+        }
+
         if ($Problems !== []) {
             return null;
         }
@@ -460,7 +844,8 @@ class TableView extends IPSModuleStrict
             'Columns'     => array_values($columns),
             'KeyField'    => $keyField,
             'Substitutes' => (object) array_map(fn(array $map): object => (object) $map, $substitutes),
-            'Sorting'     => $sorting
+            'Sorting'     => $sorting,
+            'Summaries'   => array_values($summaries)
         ];
     }
 
@@ -583,7 +968,7 @@ class TableView extends IPSModuleStrict
 
         $form = json_decode((string) file_get_contents(__DIR__ . '/form.json'), true, 512, JSON_THROW_ON_ERROR);
         $elements = $this->ApplyColumnOptions($form['elements'], $this->ColumnIDs($decoded));
-        foreach (['Substitutes', 'Sorting'] as $name) {
+        foreach (['Substitutes', 'Sorting', 'Summaries'] as $name) {
             $list = $this->FindElement($elements, $name);
             if ($list !== null) {
                 $this->UpdateFormField($name, 'columns', json_encode($list['columns'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
@@ -673,7 +1058,7 @@ class TableView extends IPSModuleStrict
             if (isset($element['items']) && is_array($element['items'])) {
                 $element['items'] = $this->ApplyColumnOptions($element['items'], $IDs);
             }
-            if (($element['type'] ?? '') !== 'List' || !in_array($element['name'] ?? '', ['Substitutes', 'Sorting'], true)) {
+            if (($element['type'] ?? '') !== 'List' || !in_array($element['name'] ?? '', ['Substitutes', 'Sorting', 'Summaries'], true)) {
                 continue;
             }
             foreach ($element['columns'] as &$column) {

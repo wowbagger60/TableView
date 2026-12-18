@@ -3,6 +3,38 @@
 declare(strict_types=1);
 
 const KL_WARNING = 10206;
+const VM_DELETE = 10602;
+const VM_UPDATE = 10603;
+const VARIABLETYPE_BOOLEAN = 0;
+const VARIABLETYPE_INTEGER = 1;
+const VARIABLETYPE_FLOAT = 2;
+
+// Variables, objects and scripts of a minimal kernel.
+$GLOBALS['vars'] = [];      // id => ['value' => ..., 'changed' => ts]
+$GLOBALS['objects'] = [];   // id => ['parent' => id, 'ident' => ..., 'name' => ...]
+$GLOBALS['scripts'] = [];   // id => callable(array $ips)
+$GLOBALS['nextID'] = 90000;
+function IPS_VariableExists(int $id): bool { return isset($GLOBALS['vars'][$id]); }
+function GetValue(int $id): mixed { return $GLOBALS['vars'][$id]['value']; }
+function IPS_GetVariable(int $id): array { return ['VariableChanged' => $GLOBALS['vars'][$id]['changed']]; }
+function IPS_ScriptExists(int $id): bool { return isset($GLOBALS['scripts'][$id]); }
+function IPS_RunScriptWaitEx(int $id, array $params): string { ($GLOBALS['scripts'][$id])($params); return ''; }
+function IPS_GetChildrenIDs(int $id): array { return array_keys(array_filter($GLOBALS['objects'], fn($o) => $o['parent'] === $id)); }
+function IPS_GetObject(int $id): array { return ['ObjectIdent' => $GLOBALS['objects'][$id]['ident']]; }
+function IPS_GetName(int $id): string { return $GLOBALS['objects'][$id]['name']; }
+function IPS_SetName(int $id, string $name): bool { $GLOBALS['objects'][$id]['name'] = $name; return true; }
+function IPS_GetObjectIDByIdent(string $ident, int $parent): int|false {
+    foreach ($GLOBALS['objects'] as $id => $o) { if ($o['parent'] === $parent && $o['ident'] === $ident) { return $id; } }
+    trigger_error('ident not found', E_USER_WARNING); return false;
+}
+/** Sets a kernel variable and notifies the instances that registered it. */
+function setVariable(int $id, mixed $value, int $changed): void {
+    $old = $GLOBALS['vars'][$id]['value'] ?? null;
+    $GLOBALS['vars'][$id] = ['value' => $value, 'changed' => $changed];
+    foreach ($GLOBALS['instances'] as $instance) {
+        if (in_array(VM_UPDATE, $instance->messages[$id] ?? [], true)) { $instance->MessageSink(0, $id, VM_UPDATE, [$value, $old !== $value, $old, $changed]); }
+    }
+}
 
 $GLOBALS['locks'] = [];
 
@@ -17,7 +49,7 @@ function IPS_ApplyChanges(int $id): bool { $GLOBALS['instances'][$id]->applies++
 
 class IPSModuleStrict {
     public int $InstanceID;
-    public array $properties = [], $attributes = [], $buffers = [], $log = [], $formFields = [];
+    public array $properties = [], $attributes = [], $buffers = [], $log = [], $formFields = [], $messages = [];
     public int $visualization = 0, $status = 0, $renders = 0, $applies = 0;
     public string $renderData = '';
     public function __construct(int $id) { $this->InstanceID = $id; $GLOBALS['instances'][$id] = $this; }
@@ -39,6 +71,26 @@ class IPSModuleStrict {
     protected function LogMessage(string $message, int $type): void { $this->log[] = $message; }
     protected function UpdateVisualizationValue(string $value): void { $this->renderData = $value; $this->renders++; }
     protected function Translate(string $value): string { return $value; }
+    protected function RegisterMessage(int $sender, int $message): void { $this->messages[$sender][] = $message; }
+    protected function UnregisterMessage(int $sender, int $message): void {
+        $this->messages[$sender] = array_values(array_diff($this->messages[$sender] ?? [], [$message]));
+        if ($this->messages[$sender] === []) { unset($this->messages[$sender]); }
+    }
+    protected function GetMessageList(): array { return $this->messages; }
+    protected function MaintainVariable(string $ident, string $name, int $type, string $profile, int $position, bool $keep): void {
+        $id = @IPS_GetObjectIDByIdent($ident, $this->InstanceID);
+        if ($id !== false && $GLOBALS['objects'][$id]['type'] !== $type) { unset($GLOBALS['objects'][$id], $GLOBALS['vars'][$id]); $id = false; }
+        if ($id === false) {
+            $id = $GLOBALS['nextID']++;
+            $GLOBALS['objects'][$id] = ['parent' => $this->InstanceID, 'ident' => $ident, 'name' => $name, 'type' => $type];
+            $GLOBALS['vars'][$id] = ['value' => [false, 0, 0.0][$type], 'changed' => 0];
+        }
+    }
+    protected function UnregisterVariable(string $ident): void { $id = IPS_GetObjectIDByIdent($ident, $this->InstanceID); unset($GLOBALS['objects'][$id], $GLOBALS['vars'][$id]); }
+    protected function GetIDForIdent(string $ident): int { return IPS_GetObjectIDByIdent($ident, $this->InstanceID); }
+    protected function GetValue(string $ident): mixed { return GetValue($this->GetIDForIdent($ident)); }
+    protected function SetValue(string $ident, mixed $value): bool { setVariable($this->GetIDForIdent($ident), $value, time()); return true; }
+    public function MessageSink(int $TimeStamp, int $SenderID, int $Message, array $Data): void {}
     protected function UpdateFormField(string $field, string $parameter, mixed $value): void { $this->formFields[$field][$parameter] = $value; }
 }
 require __DIR__ . '/../TableView/module.php';
@@ -241,6 +293,115 @@ check($type['onChange'] === "IPS_RequestAction(\$id, 'Dialog', \$Type);", 'type 
 $d->RequestAction('Dialog', 'Float');
 check($d->formFields['Decimals']['visible'] === true && $d->formFields['Format']['visible'] === false, 'type change in the open dialog');
 check($dform['actions'] === [] && str_starts_with(end($dform['elements'])['caption'], 'Script functions'), 'script functions not in the action area');
+
+check($find($dform['elements'], 'Summaries')['columns'][0]['edit']['options'][1]['value'] === 't', 'column options in summaries');
+
+// ---------------------------------------------------------------- summaries
+$sensors = [column('id', 'String', ['Key' => true]), column('on', 'Bool'), column('level', 'Integer'), column('temp', 'Float'), column('name')];
+$summaryList = [['Column' => 'on', 'Function' => 'Max', 'Name' => ''], ['Column' => 'on', 'Function' => 'Min', 'Name' => ''],
+    ['Column' => 'on', 'Function' => 'Sum', 'Name' => ''], ['Column' => 'level', 'Function' => 'Max', 'Name' => 'Highest level'],
+    ['Column' => 'temp', 'Function' => 'Min', 'Name' => ''], ['Column' => 'temp', 'Function' => 'Count', 'Name' => '']];
+$s = instance(50, ['Columns' => $sensors, 'Summaries' => $summaryList]);
+$var = fn(string $ident) => $GLOBALS['vars'][IPS_GetObjectIDByIdent($ident, 50)]['value'];
+$obj = fn(string $ident) => $GLOBALS['objects'][IPS_GetObjectIDByIdent($ident, 50)];
+check($s->status === 102 && count(IPS_GetChildrenIDs(50)) === 6, 'one variable per summary');
+check($obj('Summary_on_Max')['type'] === 0 && $obj('Summary_on_Sum')['type'] === 1 && $obj('Summary_temp_Min')['type'] === 2 && $obj('Summary_temp_Count')['type'] === 1, 'variable types follow column and function');
+check($obj('Summary_on_Max')['name'] === 'On: Highest value' && $obj('Summary_level_Max')['name'] === 'Highest level', 'default name or the name from the list');
+check($var('Summary_on_Max') === false && $var('Summary_on_Min') === false && $var('Summary_level_Max') === 0, 'empty table gives false and 0');
+$s->SetRows([['id' => 'a', 'on' => true, 'level' => 3, 'temp' => 21.5], ['id' => 'b', 'on' => false, 'level' => ['value' => 7, 'color' => '#E53935'], 'temp' => 0.0],
+    ['id' => 'c', 'on' => true, 'level' => 'n/a', 'temp' => 19]]);
+check($var('Summary_on_Max') === true && $var('Summary_on_Min') === false && $var('Summary_on_Sum') === 2, 'Bool: any, all, number of true');
+check($var('Summary_level_Max') === 7, 'value with colour counts, a wrong type is skipped');
+check($var('Summary_temp_Min') === 0.0 && $var('Summary_temp_Count') === 2, 'Float minimum and count of values not 0');
+$s->SetRow(['id' => 'b', 'on' => true]);
+check($var('Summary_on_Min') === true && $var('Summary_on_Sum') === 3, 'SetRow updates the summaries');
+$changed = $GLOBALS['vars'][IPS_GetObjectIDByIdent('Summary_level_Max', 50)]['changed'] = 1;
+$s->SetRow(['id' => 'c', 'name' => 'x']);
+check($GLOBALS['vars'][IPS_GetObjectIDByIdent('Summary_level_Max', 50)]['changed'] === 1, 'unchanged summary not written again');
+IPS_SetName(IPS_GetObjectIDByIdent('Summary_on_Max', 50), 'Any light on');
+$s->properties['Summaries'] = json_encode(array_reverse(array_slice($summaryList, 0, 5)));
+$s->ApplyChanges();
+check(count(IPS_GetChildrenIDs(50)) === 5 && @IPS_GetObjectIDByIdent('Summary_temp_Count', 50) === false, 'removed summary removes its variable');
+check($obj('Summary_on_Max')['name'] === 'Any light on', 'renamed variable keeps its name, the ident does not depend on the order');
+$s->properties['Columns'] = json_encode(array_replace($sensors, [2 => column('level', 'Float')]));
+$s->ApplyChanges();
+check($obj('Summary_level_Max')['type'] === 2 && $var('Summary_level_Max') === 7.0, 'type change creates the variable anew');
+$bad = instance(51, ['Columns' => $sensors, 'Summaries' => [['Column' => 'name', 'Function' => 'Max'], ['Column' => 'x', 'Function' => 'Max'],
+    ['Column' => 'on', 'Function' => 'Avg'], ['Column' => 'on', 'Function' => 'Max'], ['Column' => 'on', 'Function' => 'Max']]]);
+check($bad->status === 201 && count($bad->log) === 4 && IPS_GetChildrenIDs(51) === [], 'String column, unknown column, function and duplicates reported');
+
+// ---------------------------------------------------------------- script on change
+$calls = [];
+$GLOBALS['scripts'][500] = function (array $ips) use (&$calls) {
+    $calls[] = json_decode($ips['CHANGES'], true);
+    TableViewTest::$current->SetRow(['id' => 'a', 'count' => count($calls)]);   // writes back, must not recurse
+};
+class TableViewTest { public static TableView $current; }
+$c = instance(60, ['Columns' => [column('id', 'String', ['Key' => true]), column('state', 'Integer'), column('count', 'Integer')],
+    'ChangeScript' => 500, 'Summaries' => [['Column' => 'state', 'Function' => 'Max', 'Name' => '']]]);
+TableViewTest::$current = $c;
+$c->SetRow(['id' => 'a', 'state' => ['value' => 1, 'color' => '#E53935']]);
+check(count($calls) === 1 && $calls[0] === [['key' => 'a', 'column' => 'id', 'old' => null, 'new' => 'a'], ['key' => 'a', 'column' => 'state', 'old' => null, 'new' => 1]], 'new row: every value from null');
+check($c->GetRows()[0]['count'] === 1 && count($calls) === 1, 'the script writes back without running again');
+$c->SetRow(['id' => 'a', 'state' => 1]);
+check(count($calls) === 2 && $calls[1] === [['key' => 'a', 'column' => 'state', 'old' => 1, 'new' => 1]], 'colour change counts, values without colour');
+$c->SetRow(['id' => 'a', 'state' => 1]);
+check(count($calls) === 2, 'no change, no script');
+$GLOBALS['scripts'][500] = function (array $ips) use (&$calls, $var) { $calls[] = [$ips['INSTANCE'], json_decode($ips['CHANGES'], true), $GLOBALS['vars'][IPS_GetObjectIDByIdent('Summary_state_Max', 60)]['value']]; };
+$c->SetRow(['id' => 'b', 'state' => 5]);
+check($calls[2][0] === 60 && $calls[2][2] === 5, 'the script gets the instance and sees the updated summaries');
+$c->DeleteRow('a');
+check(array_column($calls[3][1], 'new') === [null, null, null] && array_column($calls[3][1], 'column') === ['id', 'state', 'count'], 'deleted row: every value to null');
+$c->properties['ChangeScript'] = 501;
+$c->ApplyChanges();
+check(end($c->log) === 'The script on change does not exist', 'missing script reported');
+$c->SetRow(['id' => 'b', 'state' => 6]);
+check(count($calls) === 4, 'a missing script is skipped');
+
+// ---------------------------------------------------------------- bound variables
+$GLOBALS['vars'][700] = ['value' => true, 'changed' => 1000];
+$GLOBALS['vars'][701] = ['value' => 40, 'changed' => 1100];
+$b = instance(70, ['Columns' => [column('id', 'Integer', ['Key' => true]), column('room'), column('on', 'Bool'), column('since', 'Integer', ['Format' => 'DateTime']), column('level', 'Integer')],
+    'Summaries' => [['Column' => 'on', 'Function' => 'Sum', 'Name' => '']]]);
+$b->SetRows([['id' => 700, 'room' => 'Office']]);
+check($b->BindVariable('700', 'on', 700, 'since'), 'bind');
+check($b->GetRows() === [['id' => 700, 'room' => 'Office', 'on' => true, 'since' => 1000]], 'current value and time of change written at once');
+check($b->BindVariable('701', 'level', 701, '') && $b->GetRows()[1] === ['id' => 701, 'level' => 40], 'missing row created, integer key as number');
+check($b->messages === [700 => [VM_UPDATE, VM_DELETE], 701 => [VM_UPDATE, VM_DELETE]], 'bound variables registered');
+setVariable(700, false, 2000);
+check($b->GetRows()[0]['on'] === false && $b->GetRows()[0]['since'] === 2000, 'change of the variable updates the cell');
+check($GLOBALS['vars'][IPS_GetObjectIDByIdent('Summary_on_Sum', 70)]['value'] === 0, 'bound change updates the summary');
+$GLOBALS['vars'][700]['changed'] = 2500;
+$b->MessageSink(0, 700, VM_UPDATE, [false, false, false, 2500]);
+check($b->GetRows()[0]['since'] === 2000, 'an update without change is ignored');
+check($b->BindVariable('700', 'on', 701, '') && count($b->GetBindings()) === 2 && $b->GetBindings()[1]['VariableID'] === 701, 'binding the same cell again replaces it');
+check(array_keys($b->messages) === [701], 'variable no longer bound is unregistered');
+$b->BindVariable('700', 'on', 700, 'since');
+check($b->DeleteRow('701') && count($b->GetBindings()) === 1 && array_keys($b->messages) === [700], 'deleted row ends its bindings');
+$b->SetRows([['id' => 1]]);
+check($b->GetBindings() === [] && $b->messages === [], 'SetRows without the row ends its bindings');
+$b->SetRows([['id' => 700]]);
+$b->BindVariable('700', 'on', 700, '');
+check(!$b->UnbindVariable('700', 'since') && $b->UnbindVariable('700', 'on') && $b->GetBindings() === [], 'unbind');
+$b->BindVariable('700', 'on', 700, '');
+$b->Clear();
+check($b->GetBindings() === [], 'clear ends all bindings');
+$b->BindVariable('700', 'on', 700, '');
+$b->MessageSink(0, 700, VM_DELETE, []);
+check($b->GetBindings() === [] && $b->messages === [], 'deleted variable ends its bindings');
+expectWarning(fn() => $b->BindVariable('700', 'id', 700, ''), false, 'key column cannot be bound');
+expectWarning(fn() => $b->BindVariable('700', 'on', 700, 'on'), false, 'value and time in different columns');
+expectWarning(fn() => $b->BindVariable('', 'on', 700, ''), false, 'empty key rejected');
+expectWarning(fn() => $b->BindVariable('700', 'on', 799, ''), false, 'unknown variable rejected');
+
+// Restart: bindings survive, are registered again and catch up.
+$b->BindVariable('700', 'on', 700, 'since');
+$GLOBALS['vars'][700] = ['value' => true, 'changed' => 3000];
+$restarted = new TableView(70); $restarted->properties = $b->properties; $restarted->attributes = $b->attributes; $restarted->Create(); $restarted->ApplyChanges();
+check(array_keys($restarted->messages) === [700] && $restarted->GetRows()[0]['on'] === true && $restarted->GetRows()[0]['since'] === 3000, 'after a restart: registered again, values caught up');
+unset($GLOBALS['vars'][700]);
+$restarted->ApplyChanges();
+check($restarted->GetBindings() === [] && $restarted->messages === [], 'binding of a deleted variable dropped on apply');
 
 // Every caption in form.json is translated.
 $locale = json_decode(file_get_contents(__DIR__ . '/../TableView/locale.json'), true)['translations'];
