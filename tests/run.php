@@ -49,12 +49,25 @@ function IPS_SemaphoreEnter(string $name, int $timeout): bool {
 }
 function IPS_SemaphoreLeave(string $name): void { unset($GLOBALS['locks'][$name]); }
 function IPS_SetProperty(int $id, string $name, mixed $value): bool { $GLOBALS['instances'][$id]->properties[$name] = $value; return true; }
-function IPS_ApplyChanges(int $id): bool { $GLOBALS['instances'][$id]->applies++; $GLOBALS['instances'][$id]->ApplyChanges(); return true; }
+function IPS_GetProperty(int $id, string $name): mixed { return $GLOBALS['instances'][$id]->properties[$name]; }
+function IPS_ApplyChanges(int $id): bool { $GLOBALS['instances'][$id]->applies++; apply($GLOBALS['instances'][$id]); return true; }
+/** Like the kernel: refuses a nested call; once timers run after ApplyChanges. */
+function apply(IPSModuleStrict $m): void {
+    if ($GLOBALS['applying'][$m->InstanceID] ?? false) { throw new RuntimeException('FAIL: re-entrant IPS_ApplyChanges'); }
+    $GLOBALS['applying'][$m->InstanceID] = true;
+    try { $m->ApplyChanges(); } finally { $GLOBALS['applying'][$m->InstanceID] = false; }
+    $timers = $m->onceTimers;
+    $m->onceTimers = [];
+    if ($m->holdTimers) { $m->heldTimers = $timers; return; }
+    foreach ($timers as $code) { eval($code); }
+}
 
 class IPSModuleStrict {
     public int $InstanceID;
     public array $properties = [], $attributes = [], $buffers = [], $log = [], $formFields = [], $messages = [];
     public int $visualization = 0, $status = 0, $renders = 0, $applies = 0;
+    public array $onceTimers = [], $heldTimers = [];
+    public bool $holdTimers = false;
     public string $renderData = '';
     public function __construct(int $id) { $this->InstanceID = $id; $GLOBALS['instances'][$id] = $this; }
     public function Create(): void {}
@@ -68,6 +81,7 @@ class IPSModuleStrict {
     protected function ReadPropertyBoolean(string $id): bool { return $this->properties[$id]; }
     protected function ReadAttributeString(string $id): string { return $this->attributes[$id]; }
     protected function WriteAttributeString(string $id, string $value): void { $this->attributes[$id] = $value; }
+    protected function RegisterOnceTimer(string $ident, string $code): void { $this->onceTimers[$ident] = $code; }
     protected function SetStatus(int $value): void { $this->status = $value; }
     protected function SetVisualizationType(int $value): void { $this->visualization = $value; }
     protected function GetBuffer(string $id): string { return $this->buffers[$id] ?? ''; }
@@ -111,7 +125,7 @@ function column(string $id, string $type = 'String', array $extra = []): array {
 function instance(int $id, array $properties = []): TableView {
     $m = new TableView($id); $m->Create();
     foreach ($properties as $key => $value) { $m->properties[$key] = is_array($value) ? json_encode($value) : $value; }
-    $m->ApplyChanges(); return $m;
+    apply($m); return $m;
 }
 function render(TableView $m): array { return json_decode($m->renderData, true)['Data']; }
 function expectWarning(callable $call, mixed $expected, string $message): void {
@@ -249,7 +263,7 @@ check(str_contains($html, 'let data = {') && !str_contains($html, '/*DATA*/'), '
 $m->SetRow(['id' => 'x', 'room' => '</script><script>alert(1)</script>']);
 check(!str_contains($m->GetVisualizationTile(), '</script><script>alert'), 'initial data cannot close the script');
 
-$restored = new TableView(30); $restored->properties = $m->properties; $restored->attributes = $m->attributes; $restored->Create(); $restored->ApplyChanges();
+$restored = new TableView(30); $restored->properties = $m->properties; $restored->attributes = $m->attributes; $restored->Create(); apply($restored);
 check($restored->GetRows() === $m->GetRows(), 'rows survive a restart');
 
 // ---------------------------------------------------------------- form
@@ -281,11 +295,26 @@ $stored = json_decode($d->properties['Columns'], true);
 check(array_column($stored, 'Details') === ['Nr. …', 'Date and time', '2 decimals · … h', '', ''], 'details summarize only the settings that apply');
 check($stored[4]['Format'] === 'Number' && $d->applies === 1 && $d->status === 102, 'missing settings are added once, then applied again');
 check(array_column(render($d)['Columns'], 'Format') === ['Number', 'DateTime', 'Number', 'Number', 'Number'], 'format reaches the tile, only for Integer');
-$d->ApplyChanges();
+apply($d);
 check($d->applies === 1, 'complete columns are not stored again');
+
+// The completion is stored after ApplyChanges; the instance works before that.
+$h = new TableView(95); $h->Create();
+$h->properties['Columns'] = json_encode([column('id', 'String', ['Key' => true, 'Caption' => "It's \\ \$x"])]);
+$h->holdTimers = true;
+apply($h);
+check($h->status === 102 && $h->renders === 1 && $h->applies === 0, 'instance works before the completion is stored');
+$code = $h->heldTimers['CompleteLists'];
+$before = $h->properties['Columns'];
+$h->properties['Columns'] = json_encode([column('other', 'String', ['Key' => true])]);
+eval($code);
+check($h->applies === 0 && json_decode($h->properties['Columns'], true)[0]['ID'] === 'other', 'columns changed meanwhile are kept');
+$h->properties['Columns'] = $before;
+eval($code);
+check($h->applies === 1 && $h->heldTimers === [] && json_decode($h->properties['Columns'], true)[0]['Caption'] === "It's \\ \$x", 'completion stored once, special characters kept');
 $dform = json_decode($d->GetConfigurationForm(), true);
 $list = $find($dform['elements'], 'Columns');
-check(array_column(array_filter($list['columns'], fn($c) => ($c['visible'] ?? true) === false), 'name') === ['Prefix', 'Postfix', 'Format', 'Decimals', 'BadgeStyle'], 'type dependent columns hidden in the list');
+check(array_column(array_filter($list['columns'], fn($c) => ($c['visible'] ?? true) === false), 'name') === ['Prefix', 'Postfix', 'Format', 'Decimals', 'BadgeStyle', 'Divider'], 'type dependent columns hidden in the list');
 $dialog = function (string $code, $row) { $Columns = $row; return eval($code); };
 $visible = fn(array $e) => array_column(array_map(fn($x) => ['n' => $x['name'], 'v' => $x['visible'] ?? true], $e), 'v', 'n');
 $e = $dialog($list['form'], ['Type' => 'Integer']);
@@ -293,6 +322,13 @@ check(!in_array('Details', array_column($e, 'name'), true) && $visible($e)['Form
 $e = $dialog($list['form'], new ArrayObject(['Type' => 'Badge']));
 check(!$visible($e)['Format'] && !$visible($e)['Decimals'] && !$visible($e)['Prefix'] && $visible($e)['BadgeStyle'], 'Badge dialog: no number settings, badge display');
 check(!$dialog($list['form'], ['Type' => 'Float'])[array_search('BadgeStyle', array_column($e, 'name'))]['visible'], 'badge display only for Badge');
+foreach (['String', 'Integer', 'Float', 'Bool', 'Badge'] as $each) {
+    check($visible($dialog($list['form'], ['Type' => $each]))['Divider'] === true, 'divider offered for ' . $each);
+}
+$v = instance(96, ['Columns' => [column('id', 'String', ['Key' => true]), column('f', 'Float', ['Decimals' => 2, 'Divider' => true])]]);
+$stored = json_decode($v->properties['Columns'], true);
+check($stored[0]['Divider'] === false && $stored[1]['Details'] === '2 decimals · Divider on the left', 'divider completed and summarized');
+check(array_column(render($v)['Columns'], 'Divider') === [false, true], 'divider reaches the tile');
 $type = array_values(array_filter($e, fn($x) => $x['name'] === 'Type'))[0];
 check($type['onChange'] === "IPS_RequestAction(\$id, 'Dialog', \$Type);", 'type change reported to the module');
 $d->RequestAction('Dialog', 'Float');
@@ -325,11 +361,11 @@ $s->SetRow(['id' => 'c', 'name' => 'x']);
 check($GLOBALS['vars'][IPS_GetObjectIDByIdent('Summary_level_Max', 50)]['changed'] === 1, 'unchanged summary not written again');
 IPS_SetName(IPS_GetObjectIDByIdent('Summary_on_Max', 50), 'Any light on');
 $s->properties['Summaries'] = json_encode(array_reverse(array_slice($summaryList, 0, 5)));
-$s->ApplyChanges();
+apply($s);
 check(count(IPS_GetChildrenIDs(50)) === 5 && @IPS_GetObjectIDByIdent('Summary_temp_Count', 50) === false, 'removed summary removes its variable');
 check($obj('Summary_on_Max')['name'] === 'Any light on', 'renamed variable keeps its name, the ident does not depend on the order');
 $s->properties['Columns'] = json_encode(array_replace($sensors, [2 => column('level', 'Float')]));
-$s->ApplyChanges();
+apply($s);
 check($obj('Summary_level_Max')['type'] === 2 && $var('Summary_level_Max') === 7.0, 'type change creates the variable anew');
 $bad = instance(51, ['Columns' => $sensors, 'Summaries' => [['Column' => 'name', 'Function' => 'Max'], ['Column' => 'x', 'Function' => 'Max'],
     ['Column' => 'on', 'Function' => 'Avg'], ['Column' => 'on', 'Function' => 'Max'], ['Column' => 'on', 'Function' => 'Max']]]);
@@ -371,7 +407,7 @@ $c->DeleteRow('a');
 check(array_column($calls[3][1], 'new') === [null, null, null] && array_column($calls[3][1], 'column') === ['id', 'state', 'count'], 'deleted row: every value to null');
 check($calls[3][1][0]['row'] === ['id' => 'a', 'state' => 1, 'count' => 2], 'deleted row: the row as it was');
 $c->properties['ChangeScript'] = 501;
-$c->ApplyChanges();
+apply($c);
 check(end($c->log) === 'The script on change does not exist', 'missing script reported');
 $c->SetRow(['id' => 'b', 'state' => 6]);
 check(count($calls) === 4, 'a missing script is skipped');
@@ -440,7 +476,7 @@ $e->SetRows([['id' => 710, 'inc' => 2], ['id' => 711, 'inc' => 0]]);
 $e->BindVariable('710', 'status', 710, '');
 $e->BindVariable('711', 'status', 711, '');
 $e->properties['ChangeScript'] = 502;
-$e->ApplyChanges();
+apply($e);
 $runs = [];
 setVariable(710, true, 200);
 check($runs === [['710.status=true'], 'end', ['711.status=true'], 'end'], 'change of a bound variable during the script runs it once more, afterwards');
@@ -452,10 +488,10 @@ check(array_slice($runs, 4) === [['710.status=false'], 'end'] && $e->GetRows()[0
 // Restart: bindings survive, are registered again and catch up.
 $b->BindVariable('700', 'on', 700, 'since');
 $GLOBALS['vars'][700] = ['value' => true, 'changed' => 3000];
-$restarted = new TableView(70); $restarted->properties = $b->properties; $restarted->attributes = $b->attributes; $restarted->Create(); $restarted->ApplyChanges();
+$restarted = new TableView(70); $restarted->properties = $b->properties; $restarted->attributes = $b->attributes; $restarted->Create(); apply($restarted);
 check(array_keys($restarted->messages) === [700] && $restarted->GetRows()[0]['on'] === true && $restarted->GetRows()[0]['since'] === 3000, 'after a restart: registered again, values caught up');
 unset($GLOBALS['vars'][700]);
-$restarted->ApplyChanges();
+apply($restarted);
 check($restarted->GetBindings() === [] && $restarted->messages === [], 'binding of a deleted variable dropped on apply');
 
 // ---------------------------------------------------------------- substitute dialog
@@ -477,7 +513,7 @@ check($stored[2]['Color'] === 0x44AA44 && $stored[2]['Opacity'] === 100 && $stor
 check($stored[3]['Color'] === 0xE53935 && $stored[3]['Opacity'] === 25 && $stored[3]['Substitute'] === '#E53935 · 25 %', 'opacity converted and shown');
 check(render($m)['Substitutes'] === ['n' => ['2' => 'Two'], 'ok' => ['false' => 'No'], 'dot' => ['true' => '#44AA44'], 'row' => ['0' => '#E5393540'], 'f' => ['1.5' => 'x']],
     'converted substitutes work as before');
-$m->ApplyChanges();
+apply($m);
 check($m->applies === 1, 'converted substitutes are not stored again');
 
 // Dialog entries: value from the field of the type, colour from the picker.

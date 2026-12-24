@@ -84,13 +84,19 @@ Each entry of the "Columns" list is a table column, in display order.
 | Sortable | A click on the header sorts by this column |
 | Group | Equal values in consecutive rows are merged into one cell |
 | Vertical | Alignment of merged cells: center or top |
+| Divider on the left | Sets the column apart from its left neighbour with a stronger line, to group columns visually |
 | Badge display | Badge only: dot or row background, see [badges](#4-substitutes-and-badges) |
 
 The edit dialog shows only the settings that fit the type. In the list, the
-column "Details" sums up prefix, postfix, format and decimals.
+column "Details" sums up prefix, postfix, format, decimals, row background and
+divider.
 
 Numbers, dates and times are right-aligned and formatted in the browser's language. Bool without
 substitutes is shown as ✓ or –.
+
+**Divider on the left** works with every setting of "Lines"; in a grid it is also
+wider. If there is no space for the column, the line moves to the next column
+shown. There is no line left of the first column.
 
 **Grouping** is hierarchical: a second grouped column is only merged within a
 group of the first. For a group to stay together, put the column first in the
@@ -418,6 +424,12 @@ This module is free of charge. Donations to support the author are gratefully
 accepted: PayPal to ueli.schweizer@cassanis.fr
 
 ## 15. Changes
+
+### 1.0 Build 11
+
+- New setting "Divider on the left" per column, to group columns visually.
+- Fixed: applying the configuration reported that the instance is busy with an
+  operation it started itself (re-entrant call refused).
 
 ### 1.0 Build 10
 

@@ -220,6 +220,16 @@
                             }
                         ]
                     }
+                },
+                {
+                    "caption": "Divider on the left",
+                    "name": "Divider",
+                    "width": "80px",
+                    "add": false,
+                    "visible": false,
+                    "edit": {
+                        "type": "CheckBox"
+                    }
                 }
             ]
         },

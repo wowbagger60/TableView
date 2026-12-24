@@ -85,15 +85,20 @@ Reihenfolge.
 | Sortierbar | Ein Klick auf die Überschrift sortiert nach dieser Spalte |
 | Gruppieren | Gleiche Werte in aufeinanderfolgenden Zeilen werden zu einer Zelle verbunden |
 | Vertikal | Ausrichtung verbundener Zellen: Mitte oder Oben |
+| Trennlinie links | Setzt die Spalte mit einer kräftigeren Linie von der linken Nachbarspalte ab, um Spalten optisch zu gruppieren |
 | Badge-Darstellung | Nur für Badge: Punkt oder Zeilenhintergrund, siehe [Badges](#4-ersetzungen-und-badges) |
 
 Der Bearbeiten-Dialog zeigt nur die Einstellungen, die zum Typ passen. In der
-Liste fasst die Spalte «Details» Präfix, Suffix, Format und Nachkommastellen
-zusammen.
+Liste fasst die Spalte «Details» Präfix, Suffix, Format, Nachkommastellen,
+Zeilenhintergrund und Trennlinie zusammen.
 
 Zahlen, Datum und Zeit werden rechtsbündig und nach der Sprache des Browsers
 formatiert.
 Bool ohne Ersetzung erscheint als ✓ bzw. –.
+
+**Trennlinie links** wirkt bei jeder Einstellung von «Linien»; beim Gitter ist sie
+zusätzlich dicker. Fehlt für die Spalte der Platz, rückt die Linie zur nächsten
+angezeigten Spalte. Links der ersten Spalte erscheint keine Linie.
 
 **Gruppieren** ist hierarchisch: Eine zweite gruppierte Spalte wird nur innerhalb
 einer Gruppe der ersten verbunden. Damit eine Gruppe zusammenhängt, gehört die
@@ -436,6 +441,13 @@ Dieses Modul ist kostenlos. Schenkungen als Unterstützung für den Autor werden
 gerne angenommen: PayPal an ueli.schweizer@cassanis.fr
 
 ## 15. Änderungen
+
+### 1.0 Build 11
+
+- Neue Einstellung «Trennlinie links» pro Spalte, um Spalten optisch zu
+  gruppieren.
+- Behoben: Beim Übernehmen der Konfiguration erschien «Instanz ist durch eine
+  selbst gestartete Operation belegt».
 
 ### 1.0 Build 10
 

@@ -57,7 +57,10 @@
         .tabvi .tabvi-center { text-align: center; }
 
         .tabvi.tabvi-b-1 td, .tabvi.tabvi-b-2 td { border-top: 1px solid color-mix(in srgb, var(--content-color, #000) 12%, transparent); }
-        .tabvi.tabvi-b-2 td:not(.tabvi-last), .tabvi.tabvi-b-2 th:not(.tabvi-last) { border-right: 1px solid color-mix(in srgb, var(--content-color, #000) 12%, transparent); }
+        .tabvi.tabvi-b-2 td:not(.tabvi-noright), .tabvi.tabvi-b-2 th:not(.tabvi-noright) { border-right: 1px solid color-mix(in srgb, var(--content-color, #000) 12%, transparent); }
+        /* Divider left of a column: as strong as the line between row groups, wider within a grid. */
+        .tabvi th.tabvi-divider, .tabvi td.tabvi-divider { border-left: 1px solid color-mix(in srgb, var(--content-color, #000) 35%, transparent); }
+        .tabvi.tabvi-b-2 th.tabvi-divider, .tabvi.tabvi-b-2 td.tabvi-divider { border-left-width: 2px; }
         .tabvi tbody tr:first-child td { border-top: none; }
         .tabvi tr.tabvi-gstart td { border-top: 1px solid color-mix(in srgb, var(--content-color, #000) 35%, transparent); }
         .tabvi tbody tr.tabvi-gstart:first-child td { border-top: none; }
@@ -363,6 +366,19 @@
             // Badge columns shown as row background are not drawn as columns.
             const cols = data.Columns.filter(c => c.Display !== DISPLAY_NEVER && !c.Row && !hidden.has(c.ID));
             const rowColumns = data.Columns.filter(c => c.Row);
+            // The divider of a column that is not shown moves to the next shown
+            // one; left of the first column there is nothing to divide. In a
+            // grid it replaces the line of the column before.
+            const dividers = new Set();
+            let divider = false;
+            data.Columns.forEach(c => {
+                divider = divider || c.Divider;
+                if (!cols.includes(c)) return;
+                if (divider && c !== cols[0]) dividers.add(c.ID);
+                divider = false;
+            });
+            const lines = i => (dividers.has(cols[i].ID) ? ' tabvi-divider' : '')
+                + (i === cols.length - 1 || dividers.has(cols[i + 1].ID) ? ' tabvi-noright' : '');
             const targets = targetMap();
             const card = parseRGB(getComputedStyle(probe).backgroundColor) || { r: 255, g: 255, b: 255 };
             const text = parseRGB(getComputedStyle(root).color);
@@ -393,7 +409,7 @@
                             mark += '<button type="button" class="tabvi-reset" title="' + esc(t('Restore default sorting')) + '">↺</button>';
                         }
                     }
-                    const cls = (c.Sortable ? 'tabvi-sortable' : '') + align(c) + (i === cols.length - 1 ? ' tabvi-last' : '');
+                    const cls = (c.Sortable ? 'tabvi-sortable' : '') + align(c) + lines(i);
                     h += '<th data-col="' + esc(c.ID) + '" class="' + cls.trim() + '">' + esc(c.Caption) + mark + '</th>';
                 });
                 h += '</tr></thead>';
@@ -423,7 +439,7 @@
                     }
                     if (c.Type === 'String') cls += ' tabvi-str';
                     if (c.Top) cls += ' tabvi-top';
-                    if (ci === cols.length - 1) cls += ' tabvi-last';
+                    cls += lines(ci);
                     if (rowTargets[c.ID] && !cls.includes('tabvi-groupcell')) cls += ' tabvi-target';
                     h += '<td' + rowspan + ' data-col="' + esc(c.ID) + '" class="' + cls.trim() + '">' + r.cells[c.ID].html + '</td>';
                 });

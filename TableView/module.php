@@ -54,35 +54,18 @@ class TableView extends IPSModuleStrict
     {
         parent::ApplyChanges();
 
-        // Every column gets its summary for the list and the settings added in
-        // later builds. Stored, then applied once more.
-        // Substitutes get the fields of the dialog (entries of earlier builds
-        // are converted) and their value and substitute as text for the list.
-        $columns = $this->ReadList('Columns');
-        $completed = array_map(fn(array $column): array => $this->CompleteColumn($column), $columns);
-        $substitutes = $this->ReadList('Substitutes');
-        $info = $this->ColumnInfo($completed);
-        $completedSubstitutes = array_map(fn(array $entry): array => $this->CompleteSubstitute($entry, $info), $substitutes);
-        if ($completed !== $columns || $completedSubstitutes !== $substitutes) {
-            if ($completed !== $columns) {
-                IPS_SetProperty($this->InstanceID, 'Columns', json_encode($completed, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-            }
-            if ($completedSubstitutes !== $substitutes) {
-                IPS_SetProperty($this->InstanceID, 'Substitutes', json_encode($completedSubstitutes, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-            }
-            IPS_ApplyChanges($this->InstanceID);
-            return;
-        }
-
+        // If lists are still to be completed, ApplyChanges runs once more;
+        // problems are logged only then.
+        $pending = $this->CompleteLists();
         $this->ConfigureVisualization();
 
         $problems = [];
         $config = $this->ReadConfiguration($problems);
-        foreach ($problems as $problem) {
+        foreach ($pending ? [] : $problems as $problem) {
             $this->LogMessage($problem, KL_WARNING);
         }
         $script = $this->ReadPropertyInteger('ChangeScript');
-        if ($script > 0 && !IPS_ScriptExists($script)) {
+        if (!$pending && $script > 0 && !IPS_ScriptExists($script)) {
             $this->LogMessage($this->Translate('The script on change does not exist'), KL_WARNING);
         }
         $this->SetStatus($problems === [] ? self::STATUS_ACTIVE : self::STATUS_INVALID_CONFIGURATION);
@@ -943,6 +926,7 @@ class TableView extends IPSModuleStrict
                 'Sortable' => (bool) ($entry['Sortable'] ?? true),
                 'Group'    => (bool) ($entry['Group'] ?? false),
                 'Top'      => (int) ($entry['VAlign'] ?? 0) === 1,
+                'Divider'  => (bool) ($entry['Divider'] ?? false),
                 'Row'      => $type === 'Badge' && (int) ($entry['BadgeStyle'] ?? self::BADGE_DOT) === self::BADGE_ROW
             ];
         }
@@ -1071,8 +1055,46 @@ class TableView extends IPSModuleStrict
         return [
             'ID' => $ID, 'Caption' => $Caption, 'Type' => $Type, 'Key' => $Key,
             'Display' => $Display, 'Prefix' => '', 'Postfix' => '', 'Format' => 'Number', 'Decimals' => 0,
-            'Sortable' => true, 'Group' => false, 'VAlign' => 0, 'BadgeStyle' => self::BADGE_DOT, 'Details' => ''
+            'Sortable' => true, 'Group' => false, 'VAlign' => 0, 'BadgeStyle' => self::BADGE_DOT,
+            'Divider' => false, 'Details' => ''
         ];
+    }
+
+    /**
+     * Every column gets its summary for the list and the settings added in
+     * later builds. Substitutes get the fields of the dialog (entries of
+     * earlier builds are converted) and their value and substitute as text for
+     * the list. The configuration is valid without them, so the instance works
+     * right away. Symcon refuses IPS_ApplyChanges of an instance within its own
+     * ApplyChanges, so a timer stores the lists afterwards, unless they have
+     * been changed again meanwhile. Returns whether that is pending.
+     */
+    private function CompleteLists(): bool
+    {
+        $columns = $this->ReadList('Columns');
+        $completed = array_map(fn(array $column): array => $this->CompleteColumn($column), $columns);
+        $info = $this->ColumnInfo($completed);
+        $substitutes = $this->ReadList('Substitutes');
+        $completedSubstitutes = array_map(fn(array $entry): array => $this->CompleteSubstitute($entry, $info), $substitutes);
+
+        $conditions = [];
+        $changes = [];
+        foreach (['Columns' => [$columns, $completed], 'Substitutes' => [$substitutes, $completedSubstitutes]] as $property => [$old, $new]) {
+            if ($new === $old) {
+                continue;
+            }
+            $conditions[] = sprintf("IPS_GetProperty(%d, '%s') === %s", $this->InstanceID, $property, var_export($this->ReadPropertyString($property), true));
+            $changes[] = sprintf("IPS_SetProperty(%d, '%s', %s);", $this->InstanceID, $property, var_export(json_encode($new, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), true));
+        }
+        if ($changes !== []) {
+            $this->RegisterOnceTimer('CompleteLists', sprintf(
+                'if (%s) { %s IPS_ApplyChanges(%d); }',
+                implode(' && ', $conditions),
+                implode(' ', $changes),
+                $this->InstanceID
+            ));
+        }
+        return $changes !== [];
     }
 
     /** Column with the settings of later builds and its summary for the list. */
@@ -1080,11 +1102,12 @@ class TableView extends IPSModuleStrict
     {
         $Column['Format'] = in_array($Column['Format'] ?? '', self::FORMATS, true) ? $Column['Format'] : 'Number';
         $Column['BadgeStyle'] = (int) ($Column['BadgeStyle'] ?? self::BADGE_DOT) === self::BADGE_ROW ? self::BADGE_ROW : self::BADGE_DOT;
+        $Column['Divider'] = (bool) ($Column['Divider'] ?? false);
         $Column['Details'] = $this->Details($Column);
         return $Column;
     }
 
-    /** Short description of the type dependent settings for the column list. */
+    /** Short description of the settings that have no column of their own in the list. */
     private function Details(array $Column): string
     {
         $type = (string) ($Column['Type'] ?? '');
@@ -1103,6 +1126,9 @@ class TableView extends IPSModuleStrict
         $postfix = trim((string) ($Column['Postfix'] ?? ''));
         if ($visible['Prefix'] && ($prefix !== '' || $postfix !== '')) {
             $parts[] = trim($prefix . ' … ' . $postfix);
+        }
+        if ($Column['Divider'] ?? false) {
+            $parts[] = $this->Translate('Divider on the left');
         }
         return implode(' · ', $parts);
     }
